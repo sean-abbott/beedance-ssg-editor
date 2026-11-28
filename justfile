@@ -63,6 +63,8 @@ docker-image:
 # permission checks, not a real fix - next time this is touched, try
 # dropping it first and see if it's still needed (a Tauri/Docker version
 # bump may have fixed the underlying bug by then).
+#
+# cargo check against src-tauri/ inside Docker (no local Tauri deps needed)
 docker-check: docker-image
     mkdir -p .docker-cargo-cache/registry .docker-cargo-cache/git
     docker run --rm \
@@ -106,6 +108,8 @@ docker-build: docker-image
 # via a normal `cargo check`/`just docker-check`) and commit that on main
 # FIRST - this recipe only moves branches and pushes, it never edits or
 # commits anything itself.
+#
+# Cut a release (bump Cargo.toml's version, commit, and `git push github main` first)
 release:
     #!/usr/bin/env bash
     set -euo pipefail

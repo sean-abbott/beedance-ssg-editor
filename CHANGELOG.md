@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.0 - 2026-11-28
+
+### Added
+
+- Real site switcher: "Change site..." in the sidebar is now a dropdown listing every
+  site this app has ever pointed at, with "Pick an existing folder..." and "Clone from
+  GitHub..." to add another - both available any time, not just during first-run
+  onboarding. A folder picked from outside `~/Documents/beedance-sites` (the new default
+  location for anything this app creates) is moved there automatically. Each entry has a
+  "remove" button that only drops it from this list - never touches anything on disk.
+
+### Fixed
+
+- The sidebar's site name could overflow its column and visually overlap the toolbar
+  (and bury the "Open file" search box underneath it) once real site paths got longer
+  than the bundled sample site's short one.
+
 ## 0.3.2 - 2026-11-28
 
 ### Fixed
