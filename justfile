@@ -5,12 +5,25 @@ default:
 fetch-zola *ARGS:
     ./scripts/fetch-zola-sidecar.sh {{ARGS}}
 
-# Run the app in dev mode (fetches the sidecar first if missing)
-dev: fetch-zola
+# Installs the Tauri CLI if it isn't already on PATH - a cargo subcommand is
+# just a "cargo-<name>" binary PATH lookup, so checking for that directly is
+# both the precise check and the fast path (skips spawning cargo just to
+# probe). `cargo install` compiles from source, a real multi-minute cost the
+# first time - skipped entirely once it's there, same as fetch-zola above.
+ensure-tauri-cli:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! command -v cargo-tauri >/dev/null 2>&1; then
+        echo "cargo-tauri not found on PATH - installing (cargo install tauri-cli --locked, this compiles from source and takes a few minutes)..."
+        cargo install tauri-cli --locked
+    fi
+
+# Run the app in dev mode (fetches the sidecar and installs the Tauri CLI first if missing)
+dev: fetch-zola ensure-tauri-cli
     cargo tauri dev
 
-# Build the app (fetches the sidecar first if missing)
-build: fetch-zola
+# Build the app (fetches the sidecar and installs the Tauri CLI first if missing)
+build: fetch-zola ensure-tauri-cli
     cargo tauri build
 
 # Build the admin CLI (beedance-cli) - cargo tauri build above only builds the app target, not other workspace members

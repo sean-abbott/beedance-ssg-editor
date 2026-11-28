@@ -61,14 +61,31 @@ const wireDirtyTracking = (statusEl, inputs) => {
     statusEl.classList.remove("status-dirty", "status-success", "status-error");
     if (kind) statusEl.classList.add(`status-${kind}`);
   };
-  const markDirty = () => setStatus("Unsaved changes", "dirty");
-  const markSaved = () => setStatus("✓ Saved", "success");
-  const clear = () => setStatus("", null);
+  // Queryable, not just a status-text side effect: loadSettingsFromBackend
+  // uses this to avoid clobbering a field the user is actively mid-editing -
+  // setting .value from JS doesn't fire "input"/"change", so a reload racing
+  // against someone pasting into the same field would otherwise silently
+  // wipe out what they just typed with no visible sign anything happened
+  // (found via a real report: the git remote URL field read back empty
+  // right after it was pasted and saved).
+  let dirty = false;
+  const markDirty = () => {
+    dirty = true;
+    setStatus("Unsaved changes", "dirty");
+  };
+  const markSaved = () => {
+    dirty = false;
+    setStatus("✓ Saved", "success");
+  };
+  const clear = () => {
+    dirty = false;
+    setStatus("", null);
+  };
   for (const input of inputs) {
     input.addEventListener("input", markDirty);
     input.addEventListener("change", markDirty);
   }
-  return { markDirty, markSaved, clear, setStatus };
+  return { markDirty, markSaved, clear, setStatus, isDirty: () => dirty };
 };
 
 const authorDirty = wireDirtyTracking(authorSettingsStatus, [authorDisplayNameInput]);
@@ -103,61 +120,79 @@ const wireUnmaskToggle = (input, button) => {
 wireUnmaskToggle(gitTokenInput, document.getElementById("git-token-toggle"));
 wireUnmaskToggle(r2SecretAccessKey, document.getElementById("r2-secret-access-key-toggle"));
 
-document.getElementById("open-settings").addEventListener("click", async () => {
-  authorDirty.clear();
-  try {
-    const author = await invoke("get_author_settings");
-    authorDisplayNameInput.value = author.displayName;
-    setCurrentAuthorName(author.displayName);
-  } catch (err) {
-    authorSettingsStatus.textContent = "Couldn't load author settings: " + err;
+// Also re-run whenever the site itself changes underneath Settings (cloning
+// a site during onboarding, or "Change site...") - not just when the user
+// explicitly clicks into the Settings page. Without this, switching sites
+// while Settings happens to already be open (or was visited earlier in the
+// same onboarding flow, before the clone/switch happened) left every
+// site-level field - the git remote URL, the R2 bucket, image size presets -
+// showing whatever the PREVIOUS site had, not the new one, even though the
+// backend's own state (site.rs's set_site_dir) already reloaded correctly.
+const loadSettingsFromBackend = async () => {
+  if (!authorDirty.isDirty()) {
+    authorDirty.clear();
+    try {
+      const author = await invoke("get_author_settings");
+      authorDisplayNameInput.value = author.displayName;
+      setCurrentAuthorName(author.displayName);
+    } catch (err) {
+      authorSettingsStatus.textContent = "Couldn't load author settings: " + err;
+    }
   }
 
-  tierDirty.clear();
-  try {
-    const tiers = await invoke("get_tier_settings");
-    tierWebCap.value = tiers.webCap;
-    tierWebQuality.value = tiers.webQuality;
-    tierHighCap.value = tiers.highCap;
-    tierHighQuality.value = tiers.highQuality;
-    tierPostInternalCap.value = tiers.postInternalCap;
-    tierPostInternalQuality.value = tiers.postInternalQuality;
-  } catch (err) {
-    tierSettingsStatus.textContent = "Couldn't load image size settings: " + err;
+  if (!tierDirty.isDirty()) {
+    tierDirty.clear();
+    try {
+      const tiers = await invoke("get_tier_settings");
+      tierWebCap.value = tiers.webCap;
+      tierWebQuality.value = tiers.webQuality;
+      tierHighCap.value = tiers.highCap;
+      tierHighQuality.value = tiers.highQuality;
+      tierPostInternalCap.value = tiers.postInternalCap;
+      tierPostInternalQuality.value = tiers.postInternalQuality;
+    } catch (err) {
+      tierSettingsStatus.textContent = "Couldn't load image size settings: " + err;
+    }
   }
 
-  r2SiteDirty.clear();
-  try {
-    const r2Site = await invoke("get_r2_site_config");
-    r2Bucket.value = r2Site.bucket;
-    r2PublicUrlBase.value = r2Site.publicUrlBase;
-  } catch (err) {
-    r2SiteSettingsStatus.textContent = "Couldn't load bucket settings: " + err;
+  if (!r2SiteDirty.isDirty()) {
+    r2SiteDirty.clear();
+    try {
+      const r2Site = await invoke("get_r2_site_config");
+      r2Bucket.value = r2Site.bucket;
+      r2PublicUrlBase.value = r2Site.publicUrlBase;
+    } catch (err) {
+      r2SiteSettingsStatus.textContent = "Couldn't load bucket settings: " + err;
+    }
   }
 
-  r2PersonalDirty.clear();
-  try {
-    const r2Personal = await invoke("get_r2_personal_config");
-    r2Enabled.checked = r2Personal.enabled;
-    r2AccountId.value = r2Personal.accountId;
-    r2AccessKeyId.value = r2Personal.accessKeyId;
-    r2SecretAccessKey.value = r2Personal.secretAccessKey;
-  } catch (err) {
-    r2PersonalSettingsStatus.textContent = "Couldn't load R2 credentials: " + err;
+  if (!r2PersonalDirty.isDirty()) {
+    r2PersonalDirty.clear();
+    try {
+      const r2Personal = await invoke("get_r2_personal_config");
+      r2Enabled.checked = r2Personal.enabled;
+      r2AccountId.value = r2Personal.accountId;
+      r2AccessKeyId.value = r2Personal.accessKeyId;
+      r2SecretAccessKey.value = r2Personal.secretAccessKey;
+    } catch (err) {
+      r2PersonalSettingsStatus.textContent = "Couldn't load R2 credentials: " + err;
+    }
   }
 
-  gitAuthDirty.clear();
-  try {
-    const [remoteUrl, gitAuth] = await Promise.all([
-      invoke("git_get_remote_url"),
-      invoke("get_git_auth_config"),
-    ]);
-    gitRemoteUrlInput.value = remoteUrl;
-    gitTokenInput.value = gitAuth.token;
-    gitUsernameInput.value = gitAuth.githubUsername;
-    setCurrentGithubUsername(gitAuth.githubUsername);
-  } catch (err) {
-    gitAuthSettingsStatus.textContent = "Couldn't load GitHub sync settings: " + err;
+  if (!gitAuthDirty.isDirty()) {
+    gitAuthDirty.clear();
+    try {
+      const [remoteUrl, gitAuth] = await Promise.all([
+        invoke("git_get_remote_url"),
+        invoke("get_git_auth_config"),
+      ]);
+      gitRemoteUrlInput.value = remoteUrl;
+      gitTokenInput.value = gitAuth.token;
+      gitUsernameInput.value = gitAuth.githubUsername;
+      setCurrentGithubUsername(gitAuth.githubUsername);
+    } catch (err) {
+      gitAuthSettingsStatus.textContent = "Couldn't load GitHub sync settings: " + err;
+    }
   }
 
   gitCollabStatus.textContent = "";
@@ -185,7 +220,10 @@ document.getElementById("open-settings").addEventListener("click", async () => {
     // as "#"; clicking it then just does nothing rather than erroring,
     // same as every other GitHub-dependent control before sync is set up.
   }
-});
+};
+
+document.getElementById("open-settings").addEventListener("click", loadSettingsFromBackend);
+document.addEventListener("beedance:site-changed", loadSettingsFromBackend);
 
 document.getElementById("save-author-settings").addEventListener("click", async () => {
   try {
@@ -333,6 +371,10 @@ const renderGithubTokenCheck = (token, check) => {
     return;
   }
   const who = check.username ? ` as ${check.username}` : "";
+  if (check.repoUrlProblem) {
+    gitAuthDirty.setStatus(`✓ Saved. Token valid${who}. ${check.repoUrlProblem}`, "error");
+    return;
+  }
   if (check.canReadContents == null) {
     gitAuthDirty.setStatus(`✓ Saved. Token valid${who}. Set a repository URL to check repo access too.`, "success");
     return;

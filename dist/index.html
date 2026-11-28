@@ -168,6 +168,39 @@
     </div>
   </div>
 
+  <div id="clone-site-panel" class="modal-overlay">
+    <div class="modal">
+      <div class="modal-header"><h3>Clone a site from GitHub</h3></div>
+      <div class="modal-body">
+        <label class="field-label">
+          Repository URL
+          <input type="text" id="clone-site-url" placeholder="https://github.com/you/your-site.git" />
+        </label>
+        <p class="card-description">
+          Use the HTTPS link (from GitHub's own green "Code" button, the
+          "HTTPS" tab) unless you already know what an SSH key is and have
+          one set up on this machine.
+        </p>
+        <div id="clone-site-ssh-hint" style="display: none; font-size: 11px; color: var(--warning); margin: 0 0 8px;"></div>
+
+        <p class="card-description">
+          This creates a new folder (named after the repository) inside the
+          location below.
+        </p>
+        <div style="display: flex; gap: 6px; align-items: center; margin-bottom: 8px;">
+          <button type="button" id="clone-site-choose-folder" class="secondary">Choose a different location&hellip;</button>
+          <span id="clone-site-destination" style="font-size: 12px; color: var(--muted);"></span>
+        </div>
+
+        <div id="clone-site-status" style="font-size: 12px; color: var(--muted); margin-top: 8px;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="clone-site-cancel" class="secondary">Cancel</button>
+        <button type="button" id="clone-site-confirm">Clone</button>
+      </div>
+    </div>
+  </div>
+
   <div id="new-content-panel" class="modal-overlay">
     <div class="modal">
       <div class="modal-header"><h3 id="new-content-title">New post</h3></div>
@@ -472,10 +505,18 @@
 
   <div class="app-shell">
     <aside class="sidebar">
-      <div class="sidebar-site" id="change-site" title="Change site&hellip;">
-        <svg class="icon"><use href="#icon-folder"/></svg>
-        <span class="site-name" id="site-dir">(loading...)</span>
-        <svg class="icon"><use href="#icon-chevron-down"/></svg>
+      <div class="menu" id="change-site">
+        <button type="button" class="sidebar-site" title="Switch site&hellip;">
+          <svg class="icon"><use href="#icon-folder"/></svg>
+          <span class="site-name" id="site-dir">(loading...)</span>
+          <svg class="icon"><use href="#icon-chevron-down"/></svg>
+        </button>
+        <div class="menu-dropdown">
+          <div id="site-selector-list"></div>
+          <div class="menu-divider"></div>
+          <button type="button" id="site-selector-pick-folder"><svg class="icon"><use href="#icon-folder"/></svg>Pick an existing folder&hellip;</button>
+          <button type="button" id="site-selector-clone"><svg class="icon"><use href="#icon-branch"/></svg>Clone from GitHub&hellip;</button>
+        </div>
       </div>
 
       <nav class="sidebar-nav">

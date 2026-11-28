@@ -31,7 +31,14 @@ fn parse_owner_repo(url: &str) -> Option<(String, String)> {
         .strip_prefix("git@github.com:")
         .or_else(|| trimmed.strip_prefix("ssh://git@github.com/"))
         .or_else(|| trimmed.strip_prefix("https://github.com/"))
-        .or_else(|| trimmed.strip_prefix("http://github.com/"))?;
+        .or_else(|| trimmed.strip_prefix("http://github.com/"))
+        // A bare "github.com/owner/repo" with no scheme at all - a common
+        // paste (e.g. straight from a browser's address bar display, or
+        // reference text that shows the bare form first) that git itself
+        // accepts fine as a URL (git_set_remote_url has no opinion on
+        // format) but previously wasn't recognized here, silently behaving
+        // identically to no remote being configured at all.
+        .or_else(|| trimmed.strip_prefix("github.com/"))?;
 
     let mut parts = after_host.splitn(2, '/');
     let owner = parts.next()?.to_string();
@@ -682,6 +689,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn parse_owner_repo_accepts_every_form_git_set_remote_url_would_also_accept() {
+        let expected = Some(("sean-abbott".to_string(), "easthampton-bee-website".to_string()));
+        assert_eq!(parse_owner_repo("git@github.com:sean-abbott/easthampton-bee-website.git"), expected);
+        assert_eq!(parse_owner_repo("https://github.com/sean-abbott/easthampton-bee-website"), expected);
+        assert_eq!(parse_owner_repo("https://github.com/sean-abbott/easthampton-bee-website.git"), expected);
+        // No scheme at all - a common paste (e.g. straight from a browser's
+        // address bar display) that git itself accepts fine as a remote URL.
+        assert_eq!(parse_owner_repo("github.com/sean-abbott/easthampton-bee-website"), expected);
+    }
+
+    #[test]
     fn split_feedback_body_extracts_the_file_prefix_github_create_pr_comment_writes() {
         let (file, body) = split_feedback_body("On `content/about.md`:\n\nCan we mention the new time?");
         assert_eq!(file, Some("content/about.md".to_string()));
@@ -717,6 +735,15 @@ pub struct TokenCheckResult {
     can_read_contents: Option<bool>,
     can_read_pull_requests: Option<bool>,
     error: Option<String>,
+    // Set only when a remote URL IS configured but isn't recognized as a
+    // github.com repository - as opposed to no remote being configured yet
+    // at all, which is the normal starting state and not a problem to call
+    // out. Without this distinction both cases looked identical to the user
+    // ("Set a repository URL to check repo access too", even though one had
+    // just been saved) - found via a real report: a URL git itself accepted
+    // fine (git_set_remote_url has no opinion on format) but that
+    // parse_owner_repo's own prefix-matching didn't recognize.
+    repo_url_problem: Option<String>,
 }
 
 /// Best-effort verification that a just-entered token actually works -
@@ -753,15 +780,21 @@ pub fn github_validate_token(token: String) -> TokenCheckResult {
         }
     }
 
-    let Ok((owner, repo)) = owner_repo_for_current_remote() else {
-        return result; // No repository configured yet - nothing more to check.
-    };
+    match owner_repo_for_current_remote() {
+        Ok((owner, repo)) => {
+            let contents_url = format!("https://api.github.com/repos/{owner}/{repo}/contents");
+            result.can_read_contents = Some(github_api_request(&contents_url, &token).is_ok());
 
-    let contents_url = format!("https://api.github.com/repos/{owner}/{repo}/contents");
-    result.can_read_contents = Some(github_api_request(&contents_url, &token).is_ok());
-
-    let pulls_url = format!("https://api.github.com/repos/{owner}/{repo}/pulls?per_page=1");
-    result.can_read_pull_requests = Some(github_api_request(&pulls_url, &token).is_ok());
+            let pulls_url = format!("https://api.github.com/repos/{owner}/{repo}/pulls?per_page=1");
+            result.can_read_pull_requests = Some(github_api_request(&pulls_url, &token).is_ok());
+        }
+        Err(message) => {
+            let remote_is_empty = matches!(git_get_remote_url(), Ok(url) if url.is_empty());
+            if !remote_is_empty {
+                result.repo_url_problem = Some(message);
+            }
+        }
+    }
 
     result
 }

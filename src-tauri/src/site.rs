@@ -113,7 +113,17 @@ pub fn site_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../sample-site")
 }
 
-const WRITABLE_SAMPLE_SITE_DIR_NAME: &str = "sample-site";
+const SAMPLE_SITE_DIR_NAME: &str = "Sample Site";
+
+/// Where this app puts any site folder IT creates (a fresh clone, or its own
+/// bundled sample site) - a dedicated subfolder of this platform's Documents
+/// folder (XDG on Linux, ~/Documents on macOS/Windows), not Documents
+/// itself, so these never end up mixed in with a user's own real documents.
+/// Falls back to the home directory if Documents isn't resolvable. Never
+/// written to directly by this function - callers create it on demand.
+pub fn default_sites_root() -> PathBuf {
+    dirs::document_dir().or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from(".")).join("beedance-sites")
+}
 
 /// A writable, per-installation copy of the bundled sample site, seeded once
 /// from the read-only bundled resource the first time it's needed - never
@@ -123,7 +133,7 @@ const WRITABLE_SAMPLE_SITE_DIR_NAME: &str = "sample-site";
 /// app needs to `git init`/commit into the sample site and save edits to it
 /// like any other site.
 fn writable_sample_site_dir() -> Option<PathBuf> {
-    let dir = config_dir()?.join(WRITABLE_SAMPLE_SITE_DIR_NAME);
+    let dir = default_sites_root().join(SAMPLE_SITE_DIR_NAME);
     if dir.is_dir() {
         return Some(dir);
     }
@@ -133,6 +143,7 @@ fn writable_sample_site_dir() -> Option<PathBuf> {
         return None;
     }
     copy_dir_recursive(bundled, &dir).ok()?;
+    remember_known_site(&dir);
     Some(dir)
 }
 
@@ -155,17 +166,12 @@ pub fn get_site_dir() -> String {
     site_dir().to_string_lossy().to_string()
 }
 
-/// A sane default parent folder to suggest when cloning a new site - the
-/// platform's own Documents folder (XDG on Linux, ~/Documents on
-/// macOS/Windows), falling back to the home directory if that's not
-/// resolvable. Just a starting point for the folder picker to default to;
-/// never written to or read back, unlike config_dir().
+/// A sane default parent folder to suggest when cloning a new site - see
+/// default_sites_root(). Just a starting point for the folder picker to
+/// default to; never written to or read back itself, unlike config_dir().
 #[tauri::command]
 pub fn default_clone_parent_dir() -> String {
-    dirs::document_dir()
-        .or_else(dirs::home_dir)
-        .map(|d| d.to_string_lossy().to_string())
-        .unwrap_or_default()
+    default_sites_root().to_string_lossy().to_string()
 }
 
 /// Whether something already exists at `path` - checked before cloning so a
@@ -175,6 +181,120 @@ pub fn default_clone_parent_dir() -> String {
 #[tauri::command]
 pub fn path_exists(path: String) -> bool {
     Path::new(&path).exists()
+}
+
+/// "Pick an existing folder" (the site selector's "Add site" flow) accepts
+/// any folder anywhere on disk, but the site selector itself is built on
+/// everything living under default_sites_root() - so a folder picked from
+/// somewhere else gets moved (not copied - the original isn't left behind
+/// half-abandoned elsewhere) into that root first, and this returns the
+/// new, real location for the caller to actually switch to. A folder
+/// that's already under the root is left exactly where it is and returned
+/// unchanged - this is about consolidating stray folders, not forcing
+/// every site into one exact subpath forever.
+#[tauri::command]
+pub fn adopt_external_site_dir(path: String) -> Result<String, String> {
+    let picked = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
+    if !picked.is_dir() {
+        return Err(format!("not a directory: {}", picked.display()));
+    }
+
+    let root = default_sites_root();
+    if picked.starts_with(&root) {
+        return Ok(picked.to_string_lossy().to_string());
+    }
+
+    let name = picked
+        .file_name()
+        .ok_or_else(|| format!("couldn't determine a folder name for {}", picked.display()))?;
+    let dest = root.join(name);
+    if dest.exists() {
+        return Err(format!(
+            "{} already has a folder named \"{}\" - rename one of them and try again.",
+            root.display(),
+            name.to_string_lossy()
+        ));
+    }
+
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    move_dir(&picked, &dest).map_err(|e| e.to_string())?;
+    Ok(dest.to_string_lossy().to_string())
+}
+
+/// A real move (the source doesn't linger behind at its old location), not a
+/// copy - tries a plain rename first (atomic, instant, works whenever
+/// source and destination are on the same filesystem, which is the common
+/// case here) and falls back to copy-then-remove for any reason rename
+/// doesn't work (e.g. the source is on a different drive/filesystem than
+/// default_sites_root() - a plain rename can't cross that boundary at all).
+fn move_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    if std::fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    copy_dir_recursive(from, to)?;
+    std::fs::remove_dir_all(from)
+}
+
+const KNOWN_SITES_FILE: &str = "known-sites.json";
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnownSite {
+    path: String,
+    label: String,
+}
+
+fn load_known_sites() -> Vec<KnownSite> {
+    config_dir()
+        .and_then(|dir| std::fs::read_to_string(dir.join(KNOWN_SITES_FILE)).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_known_sites(sites: &[KnownSite]) -> Result<(), String> {
+    let dir = config_dir().ok_or_else(|| "could not resolve a config directory for this platform".to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string_pretty(sites).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join(KNOWN_SITES_FILE), json).map_err(|e| e.to_string())
+}
+
+/// Records `path` as a site the switcher should list, deriving a label from
+/// the folder's own name - called from set_site_dir (every real switch) and
+/// from writable_sample_site_dir (the one path that becomes the active site
+/// WITHOUT going through set_site_dir, the very first time it's created),
+/// so the selector reflects every site this app has ever pointed at, not
+/// just ones added through an explicit "Add site" action. Idempotent:
+/// re-pointing at an already-known path is a no-op (no duplicate entries,
+/// no reordering) - failure to save is swallowed rather than surfaced, since
+/// this is a convenience list, not something a site switch should ever fail
+/// over.
+fn remember_known_site(path: &Path) {
+    let mut sites = load_known_sites();
+    let path_str = path.to_string_lossy().to_string();
+    if sites.iter().any(|s| s.path == path_str) {
+        return;
+    }
+    let label = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path_str.clone());
+    sites.push(KnownSite { path: path_str, label });
+    let _ = save_known_sites(&sites);
+}
+
+#[tauri::command]
+pub fn list_known_sites() -> Vec<KnownSite> {
+    load_known_sites()
+}
+
+/// Removes `path` from the site switcher's list only - never touches the
+/// folder itself (no repo, no commits, nothing on disk is deleted). "Remove"
+/// here means "stop showing this as a quick-switch shortcut", the same way
+/// removing a bookmark doesn't delete the page it pointed to; picking that
+/// same folder again (via "Pick an existing folder") re-adds it exactly as
+/// before. A real, no-undo deletion of a site's own files is deliberately
+/// not something this command - or any button in the site switcher - does.
+#[tauri::command]
+pub fn remove_known_site(path: String) -> Result<(), String> {
+    let sites: Vec<KnownSite> = load_known_sites().into_iter().filter(|s| s.path != path).collect();
+    save_known_sites(&sites)
 }
 
 const ONBOARDING_MARKER_FILE: &str = "onboarding-complete";
@@ -276,6 +396,7 @@ pub fn set_site_dir(
     std::fs::create_dir_all(&config_dir).map_err(|e| e.to_string())?;
     std::fs::write(config_dir.join(CONFIG_FILE_NAME), new_dir.to_string_lossy().as_bytes())
         .map_err(|e| e.to_string())?;
+    remember_known_site(&new_dir);
 
     if let Some(watcher) = watcher_state.0.lock().unwrap().as_mut() {
         let _ = watcher.unwatch(&old_dir);

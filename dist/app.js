@@ -11,6 +11,7 @@ import "./content-editing.js";
 import "./images.js";
 import "./git-workflow.js";
 import "./onboarding.js";
+import "./site-selector.js";
 import "./site-menu.js";
 import "./pages-page.js";
 import "./media-page.js";

@@ -1255,22 +1255,32 @@ export const switchToSiteDir = async (folder) => {
 
   await refreshFileList();
   if (fileSelect.value) openTab(fileSelect.value);
+
+  // settings.js listens for this to re-pull every site-level field (git
+  // remote URL, R2 bucket, image size presets) - without it, Settings keeps
+  // showing the PREVIOUS site's values if it was visited earlier in the same
+  // session (e.g. during onboarding, before a clone finished), even though
+  // the backend's own state already reloaded for the new site.
+  document.dispatchEvent(new Event("beedance:site-changed"));
 };
 
-document.getElementById("change-site").addEventListener("click", async () => {
-  try {
-    const folder = await window.__TAURI__.dialog.open({
-      directory: true,
-      multiple: false,
-      title: "Choose site directory",
-      defaultPath: currentSiteDir,
-    });
-    if (!folder) return;
-    await switchToSiteDir(folder);
-  } catch (err) {
-    showError(err);
-  }
-});
+// Shared by onboarding.js's clone flow and site-selector.js's "Clone from
+// GitHub" panel - mirrors git's own default clone-folder naming: the URL's
+// last path segment, minus a trailing ".git" - works for both HTTPS and
+// SSH-style URLs since both end in ".../repo-name(.git)".
+export function repoNameFromUrl(url) {
+  const last = url.trim().replace(/\/+$/, "").split("/").pop() || "";
+  return last.replace(/\.git$/i, "") || "site";
+}
+
+// A chosen parent dir comes from this platform's own path separator (Rust's
+// dirs::document_dir() / the native folder picker) - joining with whichever
+// separator it's already using keeps the displayed path looking native
+// instead of mixing "/" and "\".
+export function joinPath(parent, child) {
+  const sep = parent.includes("\\") && !parent.includes("/") ? "\\" : "/";
+  return parent.replace(/[\\/]+$/, "") + sep + child;
+}
 
 const { listen } = window.__TAURI__.event;
 

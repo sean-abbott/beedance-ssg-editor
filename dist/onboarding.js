@@ -4,7 +4,7 @@
 // blocks using the app, just nudges toward the setup that makes the rest of
 // it (attribution, GitHub sync) actually useful from the start.
 
-import { switchToSiteDir, wirePanelKeys, describeGitError, showError } from "./editor-core.js";
+import { switchToSiteDir, wirePanelKeys, describeGitError, showError, repoNameFromUrl, joinPath } from "./editor-core.js";
 
 const { invoke } = window.__TAURI__.core;
 
@@ -37,23 +37,6 @@ cloneUrlInput.addEventListener("input", () => {
 // Documents folder (set once the site panel opens, see openSiteStep) so a
 // non-technical author isn't asked to navigate anywhere on first use.
 let chosenParentDir = null;
-
-// Mirrors git's own default clone-folder naming: the URL's last path
-// segment, minus a trailing ".git" - works for both HTTPS and SSH-style
-// URLs since both end in ".../repo-name(.git)".
-function repoNameFromUrl(url) {
-  const last = url.trim().replace(/\/+$/, "").split("/").pop() || "";
-  return last.replace(/\.git$/i, "") || "site";
-}
-
-// chosenParentDir comes from this platform's own path separator (Rust's
-// dirs::document_dir() / the native folder picker) - joining with whichever
-// separator it's already using keeps the displayed path looking native
-// instead of mixing "/" and "\".
-function joinPath(parent, child) {
-  const sep = parent.includes("\\") && !parent.includes("/") ? "\\" : "/";
-  return parent.replace(/[\\/]+$/, "") + sep + child;
-}
 
 function updateCloneDestinationDisplay() {
   cloneDestinationLabel.textContent = chosenParentDir

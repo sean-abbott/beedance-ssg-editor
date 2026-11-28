@@ -286,12 +286,22 @@
       display: flex;
       align-items: center;
       gap: 8px;
+      width: 100%;
+      box-sizing: border-box;
       padding: var(--space-2);
       margin-bottom: var(--space-3);
       font-weight: 600;
       font-size: var(--text-base);
       border-radius: var(--radius);
       cursor: pointer;
+      /* Now a real <button> (it wasn't always - see #change-site's markup),
+         so it needs to shed the generic button/background/border/text-align
+         chrome that rule would otherwise add, to still look like a plain
+         clickable sidebar row rather than a bordered pill button. */
+      background: none;
+      border: none;
+      text-align: left;
+      color: inherit;
     }
     .sidebar-site:hover { background: var(--panel); }
     .sidebar-site .site-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -368,6 +378,9 @@
     .menu-dropdown button:disabled:hover { background: transparent; }
     .menu-dropdown .menu-divider { height: 1px; background: var(--border); margin: 4px 2px; }
     .menu-dropdown .menu-item-muted { color: var(--muted); font-size: var(--text-sm); }
+    .site-selector-row { display: flex; align-items: stretch; }
+    .site-selector-row button:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; justify-content: flex-start; }
+    .site-selector-row .site-selector-current { color: var(--accent); }
 
     /* Modal chrome, shared across every panel - replaces the repeated
        inline overlay/panel markup each one used to carry separately. */
@@ -580,6 +593,24 @@
       border: 1px solid var(--border);
       border-radius: 999px;
       padding: 1px 6px;
+    }
+
+    /* Label text on its own line, with its control stretched to the full
+       width of whatever contains it - every .field-label in this app is
+       used this way (a card, a panel, a form), never as a short inline
+       label+control pair. Without this, a plain <label> lays out inline by
+       default, and a text input with no other sizing falls back to the
+       browser's own ~20-character default width - barely noticeable for a
+       short value like a display name, but visibly broken for something
+       like a git remote URL that's 40+ characters long. */
+    .field-label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .field-label input,
+    .field-label select {
+      width: 100%;
     }
 
     button, select, input[type=text], input[type=number], input[type=password] {
