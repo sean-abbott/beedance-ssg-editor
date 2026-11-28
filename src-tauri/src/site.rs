@@ -81,6 +81,28 @@ pub fn get_site_dir() -> String {
     site_dir().to_string_lossy().to_string()
 }
 
+/// A sane default parent folder to suggest when cloning a new site - the
+/// platform's own Documents folder (XDG on Linux, ~/Documents on
+/// macOS/Windows), falling back to the home directory if that's not
+/// resolvable. Just a starting point for the folder picker to default to;
+/// never written to or read back, unlike config_dir().
+#[tauri::command]
+pub fn default_clone_parent_dir() -> String {
+    dirs::document_dir()
+        .or_else(dirs::home_dir)
+        .map(|d| d.to_string_lossy().to_string())
+        .unwrap_or_default()
+}
+
+/// Whether something already exists at `path` - checked before cloning so a
+/// name collision reads as plain language up front ("that folder already
+/// exists") instead of surfacing git's own "destination path already exists
+/// and is not an empty directory" after the fact.
+#[tauri::command]
+pub fn path_exists(path: String) -> bool {
+    Path::new(&path).exists()
+}
+
 const ONBOARDING_MARKER_FILE: &str = "onboarding-complete";
 
 /// Whether the first-run onboarding flow (Settings, then pick/clone a site)

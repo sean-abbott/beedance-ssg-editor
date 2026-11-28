@@ -41,6 +41,17 @@ export function formatUncheckpointedFilesMessage(files) {
 // Unrecognized errors pass through unchanged rather than being hidden.
 export function describeGitError(rawError) {
   const text = String(rawError);
+  // Matches git.rs's describe_git_spawn_error exactly - keep the two in
+  // sync if that wording changes. Returns an object (not a plain string,
+  // like every other branch here) so showError can render a real clickable
+  // link instead of a bare URL in the message text.
+  if (/git isn't installed, or wasn't found, on this computer/i.test(text)) {
+    return {
+      message: text,
+      linkText: "Download git",
+      linkUrl: "https://git-scm.com/downloads",
+    };
+  }
   if (/host key verification failed/i.test(text) || /REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(text)) {
     return (
       "GitHub's identity doesn't match what this computer already trusts for SSH - a security check, " +
@@ -58,6 +69,13 @@ export function describeGitError(rawError) {
   }
   if (/could not resolve host/i.test(text)) {
     return "Couldn't reach GitHub - check the internet connection on this machine.\n\nRaw error: " + text;
+  }
+  // Onboarding's clone flow already checks this up front (path_exists), but
+  // keep a backstop translation for the rare race (something else creates
+  // the folder between that check and the clone itself) rather than
+  // showing git's own wording unexplained.
+  if (/destination path .* already exists and is not an empty directory/i.test(text)) {
+    return "Something already exists at that location - choose a different location, or rename/remove it first.\n\nRaw error: " + text;
   }
   // GitHub's own wording for a branch-protection rejection (pws-4g2n's
   // layer 1) - verified against real GitHub output, not guessed: "GH006:
@@ -1091,9 +1109,30 @@ document.getElementById("confirm-panel-confirm").addEventListener("click", () =>
 // instead of writing it into its own inline status element directly.
 const errorPanel = document.getElementById("error-panel");
 const errorPanelMessage = document.getElementById("error-panel-message");
+const errorPanelLink = document.getElementById("error-panel-link");
 
+errorPanelLink.addEventListener("click", (e) => {
+  e.preventDefault();
+  const url = errorPanelLink.dataset.url;
+  if (url) window.__TAURI__.shell.open(url);
+});
+
+// Accepts either a plain error (string, or anything else stringifiable -
+// most callers just pass through a caught exception) or, for the rare case
+// a message has a concrete follow-up action, { message, linkText, linkUrl }
+// to also show a clickable link (opened in the system browser via
+// shell.open, not a bare <a href> - this is a webview, not a real browser
+// tab).
 export const showError = (err) => {
-  errorPanelMessage.textContent = String(err);
+  if (err && typeof err === "object" && err.linkUrl) {
+    errorPanelMessage.textContent = err.message;
+    errorPanelLink.textContent = err.linkText || err.linkUrl;
+    errorPanelLink.dataset.url = err.linkUrl;
+    errorPanelLink.style.display = "inline-block";
+  } else {
+    errorPanelMessage.textContent = String(err);
+    errorPanelLink.style.display = "none";
+  }
   errorPanel.style.display = "flex";
 };
 

@@ -149,9 +149,13 @@
         </p>
         <div id="onboarding-clone-ssh-hint" style="display: none; font-size: 11px; color: var(--warning); margin: 0 0 8px;"></div>
 
+        <p class="card-description">
+          This creates a new folder (named after the repository) inside the
+          location below.
+        </p>
         <div style="display: flex; gap: 6px; align-items: center; margin-bottom: 8px;">
-          <button type="button" id="onboarding-clone-choose-folder" class="secondary">Choose destination folder&hellip;</button>
-          <span id="onboarding-clone-destination" style="font-size: 12px; color: var(--muted);">(none chosen)</span>
+          <button type="button" id="onboarding-clone-choose-folder" class="secondary">Choose a different location&hellip;</button>
+          <span id="onboarding-clone-destination" style="font-size: 12px; color: var(--muted);"></span>
         </div>
 
         <div class="card-footer">
@@ -282,8 +286,9 @@
   <div id="error-panel" class="modal-overlay" style="z-index: 30;">
     <div class="modal modal-wide" style="max-height: 80vh;">
       <div class="modal-header"><h3 style="color: var(--danger);">Something went wrong</h3></div>
-      <div class="modal-body" style="flex: 1; display: flex;">
+      <div class="modal-body" style="flex: 1; display: flex; flex-direction: column; gap: 8px;">
         <pre id="error-panel-message" style="flex: 1; overflow: auto; margin: 0; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); font-size: 12px; white-space: pre-wrap; word-break: break-word;"></pre>
+        <a id="error-panel-link" href="#" style="display: none;"></a>
       </div>
       <div class="modal-footer">
         <button id="error-panel-close">OK</button>

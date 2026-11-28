@@ -55,12 +55,31 @@ fn mark_open_files_self_write(tracker: &State<SelfWriteTracker>, open_files: &St
     }
 }
 
+/// Turns a failure to even SPAWN git (as opposed to git running and
+/// returning a non-zero exit code, which is handled separately below) into
+/// something a non-technical author can act on. `ErrorKind::NotFound` means
+/// the OS couldn't exec a "git" process at all - either no "git" binary is
+/// on PATH, or (same OS error) the subprocess's working directory itself
+/// doesn't exist. The raw `e.to_string()` for either is a bare "No such file
+/// or directory (os error 2)", which reads as a crash, not an instruction.
+/// The frontend (describeGitError in editor-core.js) matches this exact
+/// wording to add a clickable download link - keep the two in sync if this
+/// changes. Any other spawn failure (permissions, etc.) still gets its real
+/// OS message, just labeled.
+fn describe_git_spawn_error(e: &std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::NotFound {
+        "git isn't installed, or wasn't found, on this computer.".to_string()
+    } else {
+        format!("Couldn't run git: {e}")
+    }
+}
+
 fn run_git(dir: &Path, args: &[&str]) -> Result<String, String> {
     let output = StdCommand::new("git")
         .current_dir(dir)
         .args(args)
         .output()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| describe_git_spawn_error(&e))?;
 
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).to_string())
@@ -563,8 +582,19 @@ pub fn git_pull(auth: State<GitAuthConfigState>) -> Result<String, String> {
 /// scoped to the CURRENTLY edited site at all (doesn't call ensure_site_repo
 /// or use site_dir()) since the whole point is picking a NEW site directory
 /// that doesn't exist as a git repo, or even as a directory, yet.
+///
+/// Runs with the OS temp directory as git's working directory, not ".": the
+/// clone itself only cares about `destination` (an absolute path), so the
+/// cwd is otherwise irrelevant - but a GUI-launched desktop app can't assume
+/// anything about its own inherited working directory the way a
+/// terminal-launched process can. Using "." here previously meant that on at
+/// least one real install, where the app's own process cwd apparently
+/// didn't exist, spawning git failed with ENOENT ("No such file or
+/// directory (os error 2)") even though git itself was correctly installed
+/// - indistinguishable, from that error alone, from git not being found on
+/// PATH at all (see describe_git_spawn_error above).
 #[tauri::command]
 pub fn git_clone_repo(url: String, destination: String, auth: State<GitAuthConfigState>) -> Result<String, String> {
     let cfg = auth.0.lock().unwrap().clone();
-    run_git_authed(Path::new("."), &["clone", &url, &destination], &cfg)
+    run_git_authed(&std::env::temp_dir(), &["clone", &url, &destination], &cfg)
 }

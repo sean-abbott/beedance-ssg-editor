@@ -27,9 +27,39 @@ cloneUrlInput.addEventListener("input", () => {
   cloneSshHint.textContent = looksLikeSsh
     ? "This looks like an SSH link. If you're not sure what that means, use the HTTPS link instead (see above)."
     : "";
+  updateCloneDestinationDisplay();
 });
 
-let chosenDestination = null;
+// The folder picker ("Choose a different location...") picks a PARENT
+// folder to clone INTO, not the final destination itself - git clone
+// creates a new subfolder named after the repo, and requires that subfolder
+// not already exist (or be empty). Defaults to this platform's own
+// Documents folder (set once the site panel opens, see openSiteStep) so a
+// non-technical author isn't asked to navigate anywhere on first use.
+let chosenParentDir = null;
+
+// Mirrors git's own default clone-folder naming: the URL's last path
+// segment, minus a trailing ".git" - works for both HTTPS and SSH-style
+// URLs since both end in ".../repo-name(.git)".
+function repoNameFromUrl(url) {
+  const last = url.trim().replace(/\/+$/, "").split("/").pop() || "";
+  return last.replace(/\.git$/i, "") || "site";
+}
+
+// chosenParentDir comes from this platform's own path separator (Rust's
+// dirs::document_dir() / the native folder picker) - joining with whichever
+// separator it's already using keeps the displayed path looking native
+// instead of mixing "/" and "\".
+function joinPath(parent, child) {
+  const sep = parent.includes("\\") && !parent.includes("/") ? "\\" : "/";
+  return parent.replace(/[\\/]+$/, "") + sep + child;
+}
+
+function updateCloneDestinationDisplay() {
+  cloneDestinationLabel.textContent = chosenParentDir
+    ? joinPath(chosenParentDir, repoNameFromUrl(cloneUrlInput.value))
+    : "";
+}
 
 const finishOnboarding = async () => {
   sitePanel.style.display = "none";
@@ -49,9 +79,14 @@ const openSiteStep = () => {
   welcomePanel.style.display = "none";
   siteStatus.textContent = "";
   cloneUrlInput.value = "";
-  chosenDestination = null;
-  cloneDestinationLabel.textContent = "(none chosen)";
+  chosenParentDir = null;
+  cloneDestinationLabel.textContent = "";
   sitePanel.style.display = "flex";
+  invoke("default_clone_parent_dir").then((dir) => {
+    if (!dir) return;
+    chosenParentDir = dir;
+    updateCloneDestinationDisplay();
+  });
 };
 
 document.getElementById("onboarding-welcome-continue").addEventListener("click", () => {
@@ -82,11 +117,12 @@ document.getElementById("onboarding-clone-choose-folder").addEventListener("clic
     const folder = await window.__TAURI__.dialog.open({
       directory: true,
       multiple: false,
-      title: "Choose where to clone this site",
+      defaultPath: chosenParentDir || undefined,
+      title: "Choose where to create the new site folder",
     });
     if (!folder) return;
-    chosenDestination = folder;
-    cloneDestinationLabel.textContent = folder;
+    chosenParentDir = folder;
+    updateCloneDestinationDisplay();
   } catch (err) {
     showError(err);
   }
@@ -98,14 +134,24 @@ document.getElementById("onboarding-clone-confirm").addEventListener("click", as
     siteStatus.textContent = "Enter a repository URL first.";
     return;
   }
-  if (!chosenDestination) {
-    siteStatus.textContent = "Choose a destination folder first.";
+  if (!chosenParentDir) {
+    siteStatus.textContent = "Choose a location first.";
+    return;
+  }
+  const destination = joinPath(chosenParentDir, repoNameFromUrl(url));
+  try {
+    if (await invoke("path_exists", { path: destination })) {
+      showError(`Something already exists at ${destination} - choose a different location, or rename/remove it first.`);
+      return;
+    }
+  } catch (err) {
+    showError(err);
     return;
   }
   siteStatus.textContent = "Cloning...";
   try {
-    await invoke("git_clone_repo", { url, destination: chosenDestination });
-    await switchToSiteDir(chosenDestination);
+    await invoke("git_clone_repo", { url, destination });
+    await switchToSiteDir(destination);
     siteStatus.textContent = "Cloned.";
     await finishOnboarding();
   } catch (err) {

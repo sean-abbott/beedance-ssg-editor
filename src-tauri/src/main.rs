@@ -152,6 +152,8 @@ fn main() {
             content::set_front_matter_date,
             content::remove_front_matter_date,
             site::get_site_dir,
+            site::default_clone_parent_dir,
+            site::path_exists,
             site::set_site_dir,
             site::has_completed_onboarding,
             site::mark_onboarding_complete,
