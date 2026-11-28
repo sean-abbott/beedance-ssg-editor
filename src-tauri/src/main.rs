@@ -70,6 +70,7 @@ fn main() {
         .manage(UiSettingsState(Mutex::new(ui_settings::load_ui_settings())))
         .manage(GitAuthConfigState(Mutex::new(git::load_git_auth_config())))
         .setup(|app| {
+            site::init_bundled_sample_site(app.handle());
             site::spawn_content_watcher(app.handle().clone());
             Ok(())
         })

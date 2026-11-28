@@ -53,11 +53,43 @@ pub fn site_config_dir() -> PathBuf {
     site_dir().join(".beedance")
 }
 
+/// Set once at startup (see init_bundled_sample_site) to this platform's
+/// resolved resource directory, joined with "sample-site" - the bundled copy
+/// `tauri.conf.json`'s `bundle.resources` ships alongside a packaged install.
+/// A plain OnceLock rather than threading an AppHandle through site_dir()
+/// and its many callers: this only ever needs resolving once, at app
+/// startup, not per-call.
+static BUNDLED_SAMPLE_SITE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Resolves the bundled sample-site resource path once at app startup -
+/// called from main.rs's .setup(). Can't be done lazily inside site_dir()
+/// itself: resolving it needs an AppHandle, which site_dir() (called from
+/// many places with no Tauri context at hand) doesn't have.
+pub fn init_bundled_sample_site(app: &tauri::AppHandle) {
+    if let Ok(dir) = app.path().resource_dir() {
+        let _ = BUNDLED_SAMPLE_SITE.set(dir.join("sample-site"));
+    }
+}
+
 /// Resolves which site this app edits: $BEEDANCE_SITE_DIR env var if set (quick
 /// override for testing), else the path recorded by `just set-site` /
 /// scripts/set-site.sh / the in-app "Change site" picker (see config_dir()),
-/// else the bundled sample-site/ so the existing dev/spike workflow keeps
-/// working with no setup.
+/// else a bundled sample-site so the "start fresh and explore" onboarding
+/// path works with no setup.
+///
+/// The bundled sample-site is resolved two different ways depending on
+/// whether this is a real packaged install or a `cargo tauri dev` checkout -
+/// `bundle.resources` (and thus BUNDLED_SAMPLE_SITE) is only ever populated
+/// by an actual bundler run, never by `cargo tauri dev`, so dev mode falls
+/// through to CARGO_MANIFEST_DIR instead (a path baked in at COMPILE time,
+/// pointing at wherever `src-tauri/` was checked out on whatever machine
+/// built this binary - fine for a local dev checkout, but meaningless, and
+/// previously a real bug, for an end user's installed copy: it silently
+/// pointed at a GitHub Actions runner's own ephemeral checkout path, which
+/// never exists on a real machine, and any git operation spawned with that
+/// as its working directory failed with the same bare ENOENT as "git isn't
+/// installed" - indistinguishable from a missing git binary even though git
+/// was present).
 pub fn site_dir() -> PathBuf {
     if let Ok(path) = std::env::var("BEEDANCE_SITE_DIR") {
         return PathBuf::from(path);
@@ -70,6 +102,12 @@ pub fn site_dir() -> PathBuf {
             if !trimmed.is_empty() {
                 return PathBuf::from(trimmed);
             }
+        }
+    }
+
+    if let Some(bundled) = BUNDLED_SAMPLE_SITE.get() {
+        if bundled.exists() {
+            return bundled.clone();
         }
     }
 

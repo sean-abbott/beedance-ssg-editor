@@ -75,6 +75,23 @@ fn describe_git_spawn_error(e: &std::io::Error) -> String {
 }
 
 fn run_git(dir: &Path, args: &[&str]) -> Result<String, String> {
+    // Checked explicitly, rather than letting a missing `dir` surface as the
+    // spawn's own ENOENT: that error is identical in wording to "git itself
+    // isn't installed" (see describe_git_spawn_error), which is actively
+    // misleading when the real problem is this app's configured site folder
+    // not existing on THIS machine - e.g. a site_dir pointer file copied over
+    // from a different computer, where the path it names never existed in
+    // the first place. Covers every caller of run_git, not just one call
+    // site, since the underlying ambiguity is in the OS error itself.
+    if !dir.is_dir() {
+        return Err(format!(
+            "This app is set up to use a site folder that doesn't exist on this computer: {}. \
+             Use \"Change site...\" to point it at a real folder on this machine, or clone/start \
+             a site from the welcome screen.",
+            dir.display()
+        ));
+    }
+
     let output = StdCommand::new("git")
         .current_dir(dir)
         .args(args)

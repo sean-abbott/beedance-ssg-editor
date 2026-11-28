@@ -13,6 +13,15 @@
   Documents folder) and creates the actual site folder from the repository's name, instead
   of cloning directly into whatever folder was picked - matches git's own clone behavior,
   and avoids failing outright on an already-non-empty folder.
+- "Start with the sample site" could hit the same "git isn't installed" error on any real
+  packaged install (not just during onboarding): the bundled sample site was resolved from a
+  path baked in at compile time on whichever machine built the release, which never exists
+  on an end user's computer. The sample site is now bundled as a real app resource and
+  resolved at runtime instead.
+- Any git operation run against a site folder that doesn't actually exist on this computer
+  (e.g. a `site_dir` pointer copied over from a different machine, naming a path that was
+  never real here) now says so directly, instead of surfacing the same misleading "git isn't
+  installed" error.
 
 ### Changed
 
