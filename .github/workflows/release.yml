@@ -20,12 +20,48 @@ on:
     branches:
       - release
   workflow_dispatch:
+    inputs:
+      allow_republish:
+        description: "Overwrite an already-published release for this exact version (rare - normally bump the version in Cargo.toml instead)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 jobs:
+  # Pushing to "release" with a version that's already a published (non-
+  # draft) GitHub release would otherwise silently overwrite that release's
+  # assets with no version-number signal anything changed - found the hard
+  # way cutting 0.3.1, which got re-pushed twice after already being
+  # published. A push to "release" never carries workflow_dispatch inputs,
+  # so allow_republish only has any effect on a deliberate manual re-run.
+  check-not-published:
+    runs-on: ubuntu-26.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the version to release
+        id: version
+        run: |
+          VERSION=$(grep -m1 '^version' src-tauri/Cargo.toml | sed -E 's/version *= *"([^"]+)"/\1/')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Refuse to rebuild an already-published release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="app-v${{ steps.version.outputs.version }}"
+          IS_DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo "missing")
+          if [[ "$IS_DRAFT" == "false" && "${{ inputs.allow_republish }}" != "true" ]]; then
+            echo "::error::$TAG is already published - bump the version in src-tauri/Cargo.toml before pushing to release, or re-run this workflow manually (workflow_dispatch) with allow_republish checked if you really mean to overwrite it."
+            exit 1
+          fi
+
   build:
+    needs: check-not-published
     strategy:
       fail-fast: false
       matrix:

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.2 - 2026-11-28
+
+### Fixed
+
+- "Start with the sample site" resolved straight to the bundled resource copy, which a
+  packaged install often can't write into (a `.deb` installs its resources under a
+  root-owned system path) - any save or git operation against it would fail with a
+  permissions error. The sample site is now copied into a writable per-installation
+  location the first time it's needed, instead of being used in place.
+
+### Changed
+
+- `release.yml` now refuses to rebuild a version that's already a published (non-draft)
+  GitHub release, instead of silently overwriting its assets with no version-number signal
+  anything changed - bump the version instead, or override deliberately via a manual
+  `workflow_dispatch` run.
+
 ## 0.3.1 - 2026-11-28
 
 ### Fixed

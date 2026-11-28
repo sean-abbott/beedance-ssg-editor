@@ -89,7 +89,8 @@ pub fn init_bundled_sample_site(app: &tauri::AppHandle) {
 /// never exists on a real machine, and any git operation spawned with that
 /// as its working directory failed with the same bare ENOENT as "git isn't
 /// installed" - indistinguishable from a missing git binary even though git
-/// was present).
+/// was present). See writable_sample_site_dir for why a packaged install
+/// never returns BUNDLED_SAMPLE_SITE's own path directly either.
 pub fn site_dir() -> PathBuf {
     if let Ok(path) = std::env::var("BEEDANCE_SITE_DIR") {
         return PathBuf::from(path);
@@ -105,13 +106,48 @@ pub fn site_dir() -> PathBuf {
         }
     }
 
-    if let Some(bundled) = BUNDLED_SAMPLE_SITE.get() {
-        if bundled.exists() {
-            return bundled.clone();
-        }
+    if let Some(dir) = writable_sample_site_dir() {
+        return dir;
     }
 
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../sample-site")
+}
+
+const WRITABLE_SAMPLE_SITE_DIR_NAME: &str = "sample-site";
+
+/// A writable, per-installation copy of the bundled sample site, seeded once
+/// from the read-only bundled resource the first time it's needed - never
+/// the bundled resource path itself. A packaged install's resource
+/// directory is routinely owned by root (e.g. a .deb's files under
+/// /usr/lib/) and not writable by the user running the app at all, but this
+/// app needs to `git init`/commit into the sample site and save edits to it
+/// like any other site.
+fn writable_sample_site_dir() -> Option<PathBuf> {
+    let dir = config_dir()?.join(WRITABLE_SAMPLE_SITE_DIR_NAME);
+    if dir.is_dir() {
+        return Some(dir);
+    }
+
+    let bundled = BUNDLED_SAMPLE_SITE.get()?;
+    if !bundled.is_dir() {
+        return None;
+    }
+    copy_dir_recursive(bundled, &dir).ok()?;
+    Some(dir)
+}
+
+fn copy_dir_recursive(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let dest = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir_recursive(&entry.path(), &dest)?;
+        } else {
+            std::fs::copy(entry.path(), dest)?;
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
