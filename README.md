@@ -27,19 +27,8 @@ no build tools or command line needed.
 The first time you open it, macOS or Windows will likely show a warning -
 macOS says it's "from an unidentified developer" (or won't offer to open it
 at all); Windows says "Windows protected your PC". Both mean the same thing:
-this app isn't signed with a paid developer certificate, not that anything's
-actually wrong with it. Every unsigned app gets this same warning, regardless
-of whether it's trustworthy - it's not a judgment about this app
-specifically.
-
-Why it's unsigned: Apple's developer program is $99/year, and Windows
-code-signing certificates cost money too, recurring, indefinitely, for a free
-open-source tool maintained on no particular budget. On top of the cost,
-properly signing and notarizing a macOS build also effectively requires a
-Mac to set up and maintain that pipeline on - this project doesn't have one.
-Neither cost is worth it just to make a one-time warning disappear; the
-sections below exist instead so you can get past that warning (or verify the
-build yourself) without paying for either.
+this app isn't signed with a paid developer certificate. Which..I'm not going
+to pay for a developer certificate.
 
 - **Windows**: click "More info", then "Run anyway".
 - **macOS**: right-click (or Control-click) the app in Applications and
@@ -56,16 +45,42 @@ build yourself) without paying for either.
   (adjust the path if you installed it somewhere else), then open the app
   normally.
 
-If you'd rather not take any of that on trust: this project is open source
-(see `LICENSE`), the release you downloaded was built directly from this
-repository's own source by GitHub's public build servers (not hand-assembled
-and uploaded), and you're always free to build it yourself from source
-instead (see "Setup" below) - or, if you do have a paid Apple developer
-account and want to sign/notarize your own build, see Tauri's own writeup on
-macOS code signing and notarization:
-[v2.tauri.app/distribute/sign/macos](https://v2.tauri.app/distribute/sign/macos/).
+# For users
 
-# Setup
+If you're just going to be editing a site with this app (not working on the
+app itself), this is the part that matters to you - skip down to "Dev Setup"
+only if you're setting up a build environment.
+
+You will need two accounts before you can use this well. Github and cloudflare.
+Github hosts the content, cloudflare hosts the pictures.
+
+
+**A GitHub account.** If you don't have one, it's free - sign up at
+github.com. This app uses GitHub to sync your drafts and let other people
+review them, and almost everyone editing a site will also need a personal
+access token (basically a password made just for this one app) from their
+GitHub account, pasted into this app's Settings page under "GitHub sync."
+The Settings page itself tells you exactly what permissions to grant it when
+you create one - just follow that.
+
+**Image upload credentials**, but only if you'll be adding photos to pages.
+Whoever administers the site you're editing hands these out - they're
+generated from a small admin tool on their end, not something you sign up
+for yourself. Paste what they give you into Settings, under "Image uploads -
+your credentials." If you're not uploading images, ignore this entirely.
+
+One more thing to check: Settings → "This site" → "Image uploads (Cloudflare
+R2 bucket)" - the bucket name and public URL the site uploads images to.
+Whoever set this site up should have already committed that into the site's
+own repo, so cloning it pulls those fields in pre-filled. If they're blank
+when you get there, ask whoever administers the site for the bucket name
+and public URL and paste those in too - a one-time thing, not per-person
+like the credentials above.
+
+Everything else in Settings (your display name, image size presets) is
+optional polish - you don't need to touch it to get going.
+
+# Dev Setup
 
 ```
 just dev
