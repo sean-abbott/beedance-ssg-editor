@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.1 - 2026-11-28
+
+### Fixed
+
+- Cloning a site during onboarding could fail with a raw "No such file or directory (os
+  error 2)" even on a machine with git installed - the clone command ran with the app's own
+  (unpredictable, GUI-launched) working directory instead of a guaranteed-to-exist one. A
+  genuine "git isn't installed" case now shows a real message with a clickable download link
+  instead of the raw OS error.
+- The clone destination picker now picks a parent folder (defaulting to this platform's
+  Documents folder) and creates the actual site folder from the repository's name, instead
+  of cloning directly into whatever folder was picked - matches git's own clone behavior,
+  and avoids failing outright on an already-non-empty folder.
+
+### Changed
+
+- Linux `.deb`/`.rpm` packages now declare `git` as a hard dependency, so installing the
+  package guarantees it's present.
+- README: added a "For users" section covering just the accounts/settings a non-technical
+  editor needs (GitHub account + token, image-upload credentials), separate from the
+  developer-facing build instructions.
+
 ## 0.3.0 - 2026-10-05
 
 ### Added
