@@ -102,7 +102,7 @@ pub fn site_dir() -> PathBuf {
         if let Ok(contents) = std::fs::read_to_string(&config_path) {
             let trimmed = contents.trim();
             if !trimmed.is_empty() {
-                return PathBuf::from(trimmed);
+                return PathBuf::from(strip_windows_verbatim_prefix(trimmed));
             }
         }
     }
@@ -112,6 +112,28 @@ pub fn site_dir() -> PathBuf {
     }
 
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../sample-site")
+}
+
+/// Strips Windows' "\\?\" extended-length-path prefix if present, as a
+/// plain string operation - no filesystem access, safe to apply
+/// unconditionally on every read, and doesn't require the path to still
+/// exist. Using dunce::canonicalize instead of std::fs::canonicalize (see
+/// set_site_dir/adopt_external_site_dir) only stops a FRESH write from
+/// getting this prefix - an install that already had a "\\?\C:\..." value
+/// written into its site_dir pointer file (or known-sites.json) by an older
+/// build keeps it forever otherwise, since nothing previously cleaned up a
+/// value already on disk. Found the hard way: the prefix was still showing
+/// up, and every single git operation was running noticeably slower than
+/// normal, on a real Windows install that had already switched sites once
+/// before updating.
+fn strip_windows_verbatim_prefix(raw: &str) -> String {
+    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        raw.to_string()
+    }
 }
 
 const SAMPLE_SITE_DIR_NAME: &str = "Sample Site";
@@ -256,10 +278,19 @@ pub struct KnownSite {
 }
 
 fn load_known_sites() -> Vec<KnownSite> {
-    config_dir()
+    let mut sites: Vec<KnownSite> = config_dir()
         .and_then(|dir| std::fs::read_to_string(dir.join(KNOWN_SITES_FILE)).ok())
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // Cleans up an entry an older build may have stored with Windows'
+    // "\\?\" prefix baked in (see strip_windows_verbatim_prefix) - the site
+    // selector displays this path directly, so an un-cleaned entry showed
+    // it in the dropdown even once site_dir() itself started cleaning up
+    // on read.
+    for site in &mut sites {
+        site.path = strip_windows_verbatim_prefix(&site.path);
+    }
+    sites
 }
 
 fn save_known_sites(sites: &[KnownSite]) -> Result<(), String> {
@@ -759,4 +790,25 @@ pub fn spawn_content_watcher(app: tauri::AppHandle) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strip_windows_verbatim_prefix_leaves_a_plain_path_alone() {
+        assert_eq!(strip_windows_verbatim_prefix(r"C:\Users\Renee\Documents\beedance-sites\x"), r"C:\Users\Renee\Documents\beedance-sites\x");
+        assert_eq!(strip_windows_verbatim_prefix("/home/sean/projects/x"), "/home/sean/projects/x");
+    }
+
+    #[test]
+    fn strip_windows_verbatim_prefix_strips_the_drive_letter_form() {
+        assert_eq!(strip_windows_verbatim_prefix(r"\\?\C:\Users\Renee\Documents\beedance-sites\x"), r"C:\Users\Renee\Documents\beedance-sites\x");
+    }
+
+    #[test]
+    fn strip_windows_verbatim_prefix_converts_the_unc_form() {
+        assert_eq!(strip_windows_verbatim_prefix(r"\\?\UNC\server\share\x"), r"\\server\share\x");
+    }
 }

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.3 - 2026-11-28
+
+### Fixed
+
+- 0.4.2's `\\?\C:\...` fix only stopped a NEW site switch from writing that Windows path form -
+  an install that had already switched sites once before updating kept the bad value forever,
+  since nothing re-read-and-cleaned what was already stored in the site pointer file or the
+  known-sites list. Every single git operation runs measurably slower against a `\\?\`-prefixed
+  working directory, not just the switch itself - this is likely why "every operation on Windows
+  is slow" was reported, not only the site picker. Both are now cleaned up automatically on
+  read, with no need to re-pick the site to fix it.
+
 ## 0.4.2 - 2026-11-28
 
 ### Fixed
