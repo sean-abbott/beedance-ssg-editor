@@ -74,6 +74,14 @@ jobs:
             target: ""
           - platform: "windows-latest"
             target: ""
+          # GitHub-hosted, free for public repos (confirmed directly against
+          # GitHub's own "Supported runners and hardware resources" docs,
+          # 2026-11-28 - not assumed). Zola itself has no native Windows
+          # ARM64 build (checked its own release assets directly - only
+          # x86_64-pc-windows-msvc) - see fetch-zola-sidecar.sh's own
+          # handling of this exact target for how that's worked around.
+          - platform: "windows-11-arm"
+            target: "aarch64-pc-windows-msvc"
 
     runs-on: ${{ matrix.platform }}
     steps:

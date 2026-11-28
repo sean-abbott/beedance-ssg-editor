@@ -23,7 +23,7 @@
 
 use std::sync::Mutex;
 
-use crate::site::{config_dir, site_config_dir};
+use crate::site::{config_dir, site_config_dir, site_dir};
 
 #[derive(Clone, serde::Serialize, serde::Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -76,11 +76,54 @@ const R2_PERSONAL_CONFIG_FILE: &str = "r2-personal.json";
 
 pub struct R2PersonalConfigState(pub Mutex<R2PersonalConfig>);
 
+/// On-disk shape of r2-personal.json: keyed by site path - an R2 credential
+/// is normally scoped to one specific bucket (beedance-cli's
+/// create-user-key issues one per site), so a single global credential
+/// stopped making sense once the site switcher made managing more than one
+/// site a real, supported thing. Reloaded by set_site_dir on every switch,
+/// same as GitAuthConfig (git.rs).
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct R2PersonalConfigBySite(std::collections::HashMap<String, R2PersonalConfig>);
+
+fn site_key() -> String {
+    site_dir().to_string_lossy().to_string()
+}
+
+/// Reads this site's entry from the keyed-by-site file, falling back to
+/// treating the file as the OLD flat (pre-switcher) format and migrating it
+/// under whatever site is currently active - see GitAuthConfig's load
+/// function (git.rs) for why trying the new shape first and falling back is
+/// safe, not just lucky.
 pub fn load_r2_personal_config() -> R2PersonalConfig {
-    config_dir()
-        .and_then(|dir| std::fs::read_to_string(dir.join(R2_PERSONAL_CONFIG_FILE)).ok())
+    let Some(contents) = config_dir().and_then(|dir| std::fs::read_to_string(dir.join(R2_PERSONAL_CONFIG_FILE)).ok())
+    else {
+        return R2PersonalConfig::default();
+    };
+
+    if let Ok(by_site) = serde_json::from_str::<R2PersonalConfigBySite>(&contents) {
+        return by_site.0.get(&site_key()).cloned().unwrap_or_default();
+    }
+
+    if let Ok(legacy) = serde_json::from_str::<R2PersonalConfig>(&contents) {
+        let _ = persist_r2_personal_config(&legacy);
+        return legacy;
+    }
+
+    R2PersonalConfig::default()
+}
+
+fn persist_r2_personal_config(settings: &R2PersonalConfig) -> Result<(), String> {
+    let dir = config_dir().ok_or_else(|| "could not resolve a config directory for this platform".to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+
+    let mut by_site: R2PersonalConfigBySite = std::fs::read_to_string(dir.join(R2_PERSONAL_CONFIG_FILE))
+        .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    by_site.0.insert(site_key(), settings.clone());
+
+    let json = serde_json::to_string_pretty(&by_site).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join(R2_PERSONAL_CONFIG_FILE), json).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -91,13 +134,7 @@ pub fn get_r2_personal_config(state: tauri::State<R2PersonalConfigState>) -> R2P
 #[tauri::command]
 pub fn set_r2_personal_config(settings: R2PersonalConfig, state: tauri::State<R2PersonalConfigState>) -> Result<(), String> {
     *state.0.lock().unwrap() = settings.clone();
-
-    if let Some(dir) = config_dir() {
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let json = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
-        std::fs::write(dir.join(R2_PERSONAL_CONFIG_FILE), json).map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    persist_r2_personal_config(&settings)
 }
 
 pub fn r2_fully_configured(site: &R2SiteConfig, personal: &R2PersonalConfig) -> bool {

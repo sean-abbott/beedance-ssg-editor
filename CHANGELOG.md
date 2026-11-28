@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.1 - 2026-11-28
+
+### Added
+
+- Windows ARM64 (`.msi`) installer, built on GitHub's native `windows-11-arm` runner. Zola has
+  no native Windows ARM64 build, so this ships the x86_64 Zola binary, which runs under
+  Windows 11's built-in x64 emulation.
+
+### Fixed
+
+- The GitHub personal access token and R2 upload credentials in Settings are now per-site,
+  not a single value shared across every site the switcher knows about - each is normally
+  scoped to one specific repo/bucket, so a single global slot stopped making sense once
+  managing more than one site became a real, supported thing. Existing single-site installs
+  migrate automatically; nothing to re-enter.
+
 ## 0.4.0 - 2026-11-28
 
 ### Added

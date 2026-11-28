@@ -1,6 +1,6 @@
 [package]
 name = "beedance-ssg-editor"
-version = "0.4.0"
+version = "0.4.1"
 description = "Git+markdown-backed desktop static site editor (Tauri, Zola sidecar) - alpha"
 edition = "2021"
 

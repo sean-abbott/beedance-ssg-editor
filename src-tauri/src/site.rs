@@ -13,7 +13,8 @@ use tauri::{Emitter, Manager};
 use crate::frontmatter::{front_matter_block, front_matter_field, parse_toml_string_array};
 use crate::images::{self, TierSettingsState};
 use crate::collab::{self, GitCollabConfigState};
-use crate::r2::{self, R2SiteConfigState};
+use crate::git::{self, GitAuthConfigState};
+use crate::r2::{self, R2SiteConfigState, R2PersonalConfigState};
 use crate::zola;
 
 /// Tracks when this app last wrote each path itself, per-path (not a single
@@ -380,6 +381,8 @@ pub fn set_site_dir(
     tier_settings: tauri::State<TierSettingsState>,
     r2_site_config: tauri::State<R2SiteConfigState>,
     git_collab_config: tauri::State<GitCollabConfigState>,
+    git_auth_config: tauri::State<GitAuthConfigState>,
+    r2_personal_config: tauri::State<R2PersonalConfigState>,
 ) -> Result<String, String> {
     if std::env::var("BEEDANCE_SITE_DIR").is_ok() {
         return Err("BEEDANCE_SITE_DIR env var is set and overrides this - unset it to use the site switcher".to_string());
@@ -416,6 +419,14 @@ pub fn set_site_dir(
     *tier_settings.0.lock().unwrap() = images::load_tier_settings();
     *r2_site_config.0.lock().unwrap() = r2::load_r2_site_config();
     *git_collab_config.0.lock().unwrap() = collab::load_git_collab_config();
+
+    // GitAuthConfig/R2PersonalConfig are PERSONAL config but keyed by site
+    // path (a PAT/R2 credential is normally scoped to one repo/bucket) -
+    // reload each site's own entry now that site_dir() (read inside each
+    // load function) points at the new site, same reasoning as the site
+    // config above.
+    *git_auth_config.0.lock().unwrap() = git::load_git_auth_config();
+    *r2_personal_config.0.lock().unwrap() = r2::load_r2_personal_config();
 
     let mut message = new_dir.to_string_lossy().to_string();
     if !zola::looks_like_site(&new_dir) {

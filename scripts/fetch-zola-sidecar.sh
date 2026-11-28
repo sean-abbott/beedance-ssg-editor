@@ -63,7 +63,19 @@ else
     esac
 fi
 
-ZOLA_ASSET="zola-v${ZOLA_VERSION}-${TARGET_TRIPLE}.${ARCHIVE_EXT}"
+# Zola has no native Windows ARM64 build (checked its own release assets
+# directly, only x86_64-pc-windows-msvc exists) - fetch the x86_64 build but
+# still install it AS the aarch64-pc-windows-msvc sidecar Tauri's bundler
+# expects for that target. Windows 11 on ARM has built-in x64 emulation
+# (Prism) that runs it transparently - the same workaround other
+# cross-platform Rust/Tauri apps use for a target upstream doesn't ship,
+# rather than building Zola from source in CI.
+FETCH_TRIPLE="$TARGET_TRIPLE"
+if [[ "$TARGET_TRIPLE" == "aarch64-pc-windows-msvc" ]]; then
+    FETCH_TRIPLE="x86_64-pc-windows-msvc"
+fi
+
+ZOLA_ASSET="zola-v${ZOLA_VERSION}-${FETCH_TRIPLE}.${ARCHIVE_EXT}"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN_DIR="$REPO_ROOT/src-tauri/binaries"

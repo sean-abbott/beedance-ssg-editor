@@ -126,11 +126,56 @@ const GIT_AUTH_CONFIG_FILE: &str = "git-auth.json";
 
 pub struct GitAuthConfigState(pub Mutex<GitAuthConfig>);
 
+/// On-disk shape of git-auth.json: keyed by site path, since a PAT is
+/// normally scoped to one specific repo (see GitAuthConfig's own doc
+/// comment) - a single global token stopped making sense once the site
+/// switcher (site.rs's known-sites list) made managing more than one site
+/// a real, supported thing, not just a dev convenience. Reloaded by
+/// set_site_dir on every switch, same as R2PersonalConfig below.
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct GitAuthConfigBySite(std::collections::HashMap<String, GitAuthConfig>);
+
+fn site_key() -> String {
+    site_dir().to_string_lossy().to_string()
+}
+
+/// Reads this site's entry from the keyed-by-site file. A file that doesn't
+/// parse as that shape at all is assumed to be the OLD flat (single-site,
+/// pre-switcher) format instead - migrated by writing it back under
+/// whatever site is currently active, so an existing installation's
+/// already-saved token survives upgrading into this. The two shapes can't
+/// be confused for each other (a flat object's string-valued fields don't
+/// deserialize as this struct's map-of-objects value type), so trying the
+/// new shape first and falling back is safe, not just lucky.
 pub fn load_git_auth_config() -> GitAuthConfig {
-    config_dir()
-        .and_then(|dir| fs::read_to_string(dir.join(GIT_AUTH_CONFIG_FILE)).ok())
+    let Some(contents) = config_dir().and_then(|dir| fs::read_to_string(dir.join(GIT_AUTH_CONFIG_FILE)).ok()) else {
+        return GitAuthConfig::default();
+    };
+
+    if let Ok(by_site) = serde_json::from_str::<GitAuthConfigBySite>(&contents) {
+        return by_site.0.get(&site_key()).cloned().unwrap_or_default();
+    }
+
+    if let Ok(legacy) = serde_json::from_str::<GitAuthConfig>(&contents) {
+        let _ = persist_git_auth_config(&legacy);
+        return legacy;
+    }
+
+    GitAuthConfig::default()
+}
+
+fn persist_git_auth_config(settings: &GitAuthConfig) -> Result<(), String> {
+    let dir = config_dir().ok_or_else(|| "could not resolve a config directory for this platform".to_string())?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+
+    let mut by_site: GitAuthConfigBySite = fs::read_to_string(dir.join(GIT_AUTH_CONFIG_FILE))
+        .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    by_site.0.insert(site_key(), settings.clone());
+
+    let json = serde_json::to_string_pretty(&by_site).map_err(|e| e.to_string())?;
+    fs::write(dir.join(GIT_AUTH_CONFIG_FILE), json).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -146,13 +191,7 @@ pub fn set_git_auth_config(
 ) -> Result<(), String> {
     let settings = GitAuthConfig { token, github_username };
     *state.0.lock().unwrap() = settings.clone();
-
-    if let Some(dir) = config_dir() {
-        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let json = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
-        fs::write(dir.join(GIT_AUTH_CONFIG_FILE), json).map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    persist_git_auth_config(&settings)
 }
 
 /// Runs git with a token's Basic-auth header injected ahead of `args` when
