@@ -128,8 +128,19 @@ wireUnmaskToggle(r2SecretAccessKey, document.getElementById("r2-secret-access-ke
 // site-level field - the git remote URL, the R2 bucket, image size presets -
 // showing whatever the PREVIOUS site had, not the new one, even though the
 // backend's own state (site.rs's set_site_dir) already reloaded correctly.
-const loadSettingsFromBackend = async () => {
-  if (!authorDirty.isDirty()) {
+// `force` ignores each section's dirty guard - used when the SITE itself
+// just changed (beedance:site-changed), not just when Settings was opened.
+// A site switch means whatever was dirty belonged to the PREVIOUS site, not
+// an in-progress edit for the new one - the dirty guard exists to stop an
+// async reload from clobbering someone's own typing mid-edit (see
+// wireDirtyTracking's own comment), not to protect stale data left over
+// from a site that isn't even active anymore. Without this, switching
+// sites while something was left dirty in an earlier, unrelated edit kept
+// showing the OLD site's git remote/token/R2 credentials - correct-looking
+// but silently wrong, since save would then persist that stale token
+// against the NEW site's key (git.rs/r2.rs's per-site config).
+const loadSettingsFromBackend = async (force = false) => {
+  if (force || !authorDirty.isDirty()) {
     authorDirty.clear();
     try {
       const author = await invoke("get_author_settings");
@@ -140,7 +151,7 @@ const loadSettingsFromBackend = async () => {
     }
   }
 
-  if (!tierDirty.isDirty()) {
+  if (force || !tierDirty.isDirty()) {
     tierDirty.clear();
     try {
       const tiers = await invoke("get_tier_settings");
@@ -155,7 +166,7 @@ const loadSettingsFromBackend = async () => {
     }
   }
 
-  if (!r2SiteDirty.isDirty()) {
+  if (force || !r2SiteDirty.isDirty()) {
     r2SiteDirty.clear();
     try {
       const r2Site = await invoke("get_r2_site_config");
@@ -166,7 +177,7 @@ const loadSettingsFromBackend = async () => {
     }
   }
 
-  if (!r2PersonalDirty.isDirty()) {
+  if (force || !r2PersonalDirty.isDirty()) {
     r2PersonalDirty.clear();
     try {
       const r2Personal = await invoke("get_r2_personal_config");
@@ -179,7 +190,7 @@ const loadSettingsFromBackend = async () => {
     }
   }
 
-  if (!gitAuthDirty.isDirty()) {
+  if (force || !gitAuthDirty.isDirty()) {
     gitAuthDirty.clear();
     try {
       const [remoteUrl, gitAuth] = await Promise.all([
@@ -222,8 +233,8 @@ const loadSettingsFromBackend = async () => {
   }
 };
 
-document.getElementById("open-settings").addEventListener("click", loadSettingsFromBackend);
-document.addEventListener("beedance:site-changed", loadSettingsFromBackend);
+document.getElementById("open-settings").addEventListener("click", () => loadSettingsFromBackend(false));
+document.addEventListener("beedance:site-changed", () => loadSettingsFromBackend(true));
 
 document.getElementById("save-author-settings").addEventListener("click", async () => {
   try {

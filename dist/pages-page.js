@@ -267,6 +267,15 @@ document.addEventListener("beedance:page-changed", (e) => {
     renderPagesList();
   }
 });
+
+// A site switch (the sidebar's site selector) never fires page-changed, so
+// without this the list kept showing the PREVIOUS site's pages if this page
+// had already been visited once this session - same missing-trigger bug
+// fixed the same way in settings.js and git-workflow.js.
+document.addEventListener("beedance:site-changed", () => {
+  pagesLoaded = true;
+  loadPagesList();
+});
 // A create through the File menu (or this page's own New post/New page
 // shortcuts, which delegate to those same buttons) should show up here
 // without needing to leave and re-enter the page - refreshFileList already

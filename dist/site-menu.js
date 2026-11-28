@@ -347,6 +347,14 @@ const loadSiteMenu = async () => {
 document.addEventListener("beedance:page-changed", (e) => {
   if (e.detail.page === "menu" && !siteMenuLoaded) loadSiteMenu();
 });
+// A site switch (the sidebar's site selector) never fires page-changed, so
+// without this the list kept showing the PREVIOUS site's menu if this page
+// had already been visited once this session - same missing-trigger bug
+// fixed the same way in settings.js and git-workflow.js.
+document.addEventListener("beedance:site-changed", () => {
+  siteMenuLoaded = false;
+  loadSiteMenu();
+});
 // Review mode can toggle while the Menu page happens to already be open -
 // re-render so every row's controls pick up the disabled state right away.
 document.addEventListener("beedance:tab-changed", () => {

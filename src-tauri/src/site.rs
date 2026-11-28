@@ -195,7 +195,17 @@ pub fn path_exists(path: String) -> bool {
 /// every site into one exact subpath forever.
 #[tauri::command]
 pub fn adopt_external_site_dir(path: String) -> Result<String, String> {
-    let picked = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
+    // dunce::canonicalize, not std::fs::canonicalize - on Windows, the std
+    // version always returns the "\\?\C:\..." extended-length-path form,
+    // which this app then writes into the site_dir pointer file and hands
+    // to git.exe as its working directory on every subsequent operation.
+    // Found the hard way on a real Windows machine: many Windows git builds
+    // (MSYS2-based path translation) don't handle that prefix cleanly and
+    // can hang outright. dunce gives the same canonical (symlink-resolved,
+    // normalized) path without it, for the overwhelming majority of real
+    // paths that don't actually need it (only falling back to the \\?\
+    // form when a path is genuinely too long or otherwise requires it).
+    let picked = dunce::canonicalize(&path).map_err(|e| e.to_string())?;
     if !picked.is_dir() {
         return Err(format!("not a directory: {}", picked.display()));
     }
@@ -388,7 +398,13 @@ pub fn set_site_dir(
         return Err("BEEDANCE_SITE_DIR env var is set and overrides this - unset it to use the site switcher".to_string());
     }
 
-    let new_dir = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
+    // dunce::canonicalize, not std::fs::canonicalize - see
+    // adopt_external_site_dir's doc comment for why (the Windows
+    // "\\?\C:\..." form this would otherwise produce, then persist into the
+    // site_dir pointer file and hand to every git.exe call as its working
+    // directory, is what made a real Windows install hang the first time
+    // the site switcher was actually used there).
+    let new_dir = dunce::canonicalize(&path).map_err(|e| e.to_string())?;
     if !new_dir.is_dir() {
         return Err(format!("not a directory: {}", new_dir.display()));
     }

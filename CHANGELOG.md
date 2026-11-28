@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.2 - 2026-11-28
+
+### Fixed
+
+- Switching sites on Windows (via the sidebar's site selector) could hang - `std::fs::canonicalize`
+  always returns Windows' extended-length-path form (`\\?\C:\...`), which then got written into
+  the site pointer file and handed to every `git.exe` call as its working directory; many Windows
+  git builds don't handle that prefix cleanly. Switched to the `dunce` crate, which gives the same
+  canonical path without that prefix for the overwhelming majority of real paths. Found on a real
+  Windows install, not reproduced locally - worth re-confirming on a real Windows machine.
+- A site with no commits yet could get permanently stuck with no HEAD at all ("fatal: ambiguous
+  argument 'HEAD'" on every git operation) if its one-time bootstrap commit failed the first time
+  - likely on a fresh machine with no git `user.name`/`user.email` configured anywhere, which a
+  fresh Windows git install doesn't prompt for. That bootstrap commit, and every real checkpoint
+  from now on, use an explicit identity instead of relying on the machine's own global git config -
+  checkpointing no longer depends on git being pre-configured at all.
+
 ## 0.4.1 - 2026-11-28
 
 ### Added
@@ -7,6 +24,18 @@
 - Windows ARM64 (`.msi`) installer, built on GitHub's native `windows-11-arm` runner. Zola has
   no native Windows ARM64 build, so this ships the x86_64 Zola binary, which runs under
   Windows 11's built-in x64 emulation.
+- "Revert to Live (main)..." as a top-level Editor toolbar button - a real `git reset
+  --hard` to whatever branch is live, discarding every change on the current branch
+  (uncommitted or already checkpointed). The direct fix for accidentally editing straight
+  on main and wanting to back out cleanly - confirmed before running, since it can't be
+  undone.
+- "Discard all..." on the Drafts page's Review Changes card - discards every uncommitted
+  change on the current branch at once, but keeps whatever's already been checkpointed
+  (unlike "Revert to Live", which also throws away local commits). The per-file "Discard
+  changes to this file" trash icon is still there for just one file.
+- Drafts page now shows branches that exist on GitHub but not yet on this computer (a plain
+  clone already downloads this information, it just was never surfaced) with a "Check out"
+  action per branch.
 
 ### Fixed
 
@@ -15,6 +44,12 @@
   scoped to one specific repo/bucket, so a single global slot stopped making sense once
   managing more than one site became a real, supported thing. Existing single-site installs
   migrate automatically; nothing to re-enter.
+- Switching sites from the sidebar's site selector while Settings, Drafts, Pages, Media,
+  Tags, or Menu happened to already be the open page left all of them showing the PREVIOUS
+  site's data (git remote/token, branches, pages, media, tags, menu) until you navigated
+  away and back - none of them were listening for a site switch, only for navigating to
+  that page in the first place. Worse than cosmetic for Settings specifically: saving while
+  it showed stale data could persist the wrong site's token or URL.
 
 ## 0.4.0 - 2026-11-28
 

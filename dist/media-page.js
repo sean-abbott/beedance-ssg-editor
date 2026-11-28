@@ -679,6 +679,14 @@ document.addEventListener("beedance:page-changed", (e) => {
     loadMedia();
   }
 });
+// A site switch (the sidebar's site selector) never fires page-changed, so
+// without this the grid kept showing the PREVIOUS site's media if this page
+// had already been visited once this session - same missing-trigger bug
+// fixed the same way in settings.js and git-workflow.js.
+document.addEventListener("beedance:site-changed", () => {
+  mediaLoaded = true;
+  loadMedia();
+});
 // Review mode can toggle while the Media page happens to already be open -
 // re-render so every card's Delete button (and the bulk-select controls)
 // pick up the disabled state immediately.

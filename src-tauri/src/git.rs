@@ -216,12 +216,30 @@ fn run_git_authed(dir: &Path, args: &[&str], auth: &GitAuthConfig) -> Result<Str
 /// (e.g. a brand-new site directory), so this is safe to call for either.
 fn ensure_site_repo() -> Result<(), String> {
     let dir = site_dir();
-    if dir.join(".git").exists() {
+    // Checks for an actual commit (HEAD resolves), not just a .git
+    // directory existing - found the hard way: a previous run could get as
+    // far as `git init` but fail on the commit step below (e.g. no
+    // user.name/user.email configured anywhere on the machine, which a
+    // fresh Windows git install doesn't prompt for), and since .git already
+    // existed from that successful init, every later call treated the repo
+    // as fully set up forever after - with HEAD permanently unresolvable,
+    // producing "fatal: ambiguous argument 'HEAD'" on every single
+    // subsequent git command. Re-running init/add on an already-started
+    // repo is safe (git init is idempotent; add just re-stages), so this
+    // also self-heals an install already stuck in that state.
+    if run_git(&dir, &["rev-parse", "--verify", "HEAD"]).is_ok() {
         return Ok(());
     }
     run_git(&dir, &["init"])?;
     run_git(&dir, &["add", "."])?;
-    run_git(&dir, &["commit", "-m", "Initial content"])?;
+    // Explicit -c user.name/user.email, not this machine's own global git
+    // config - this is a bootstrap commit the app itself is making, not
+    // someone's authored content, so it shouldn't depend on (or require)
+    // git identity being configured anywhere on the machine at all.
+    run_git(
+        &dir,
+        &["-c", "user.name=beedance", "-c", "user.email=beedance@localhost", "commit", "-m", "Initial content"],
+    )?;
     Ok(())
 }
 
@@ -346,6 +364,23 @@ pub fn git_discard_file(path: String, tracker: State<SelfWriteTracker>) -> Resul
     run_git(&dir, &["checkout", "--", &path]).map(|_| ())
 }
 
+/// Discards EVERY uncommitted change on the current branch (every file
+/// git_changed_files lists), not just one - the bulk version of
+/// git_discard_file above, same per-file semantics (including the same
+/// "can't discard a rename automatically" refusal, which stops this partway
+/// through rather than silently skipping it). Leaves the branch's own
+/// commit history untouched - unlike reset_to_live, which also throws away
+/// local commits not on the live branch. For "I made a mess across several
+/// files and just want this branch back to its last checkpoint," not
+/// "abandon this branch's whole history."
+#[tauri::command]
+pub fn discard_all_changes(tracker: State<SelfWriteTracker>) -> Result<(), String> {
+    for file in git_changed_files()? {
+        git_discard_file(file.path, tracker.clone())?;
+    }
+    Ok(())
+}
+
 /// Same shape as git_changed_files, but for reviewing a fully-committed
 /// branch (someone else's draft) rather than the working tree - `git
 /// status`/`git diff` alone would show nothing right after a clean checkout,
@@ -396,12 +431,24 @@ pub fn review_diff_for_file(path: String) -> Result<String, String> {
     run_git(&dir, &["diff", &format!("{live}...HEAD"), "--", &path])
 }
 
+// `author` comes from the frontend (currentAuthorName/Settings' Author
+// display name), the same way content.rs's write_file/create_post take it -
+// git.rs doesn't reach into content::AuthorSettingsState itself, matching
+// that module's own doc comment on why (it's meant to stay the only thing
+// that knows AuthorSettings exists at all). Explicit -c user.name/
+// user.email, not this machine's own global git config, for the same
+// reason as ensure_site_repo's bootstrap commit: a fresh install (a real
+// Windows one, found the hard way) can have neither configured anywhere,
+// and a real checkpoint shouldn't be blocked by that - "Please tell me who
+// you are" is exactly git's own error for a missing identity, otherwise.
 #[tauri::command]
-pub fn git_commit(message: String) -> Result<String, String> {
+pub fn git_commit(message: String, author: String) -> Result<String, String> {
     ensure_site_repo()?;
     let dir = site_dir();
     run_git(&dir, &["add", "."])?;
-    run_git(&dir, &["commit", "-m", &message])
+    let name = if author.trim().is_empty() { "beedance" } else { author.trim() };
+    let user_name_arg = format!("user.name={name}");
+    run_git(&dir, &["-c", &user_name_arg, "-c", "user.email=beedance@localhost", "commit", "-m", &message])
 }
 
 #[tauri::command]
@@ -419,6 +466,31 @@ pub fn start_draft(name: String, tracker: State<SelfWriteTracker>, open_files: S
     mark_open_files_self_write(&tracker, &open_files);
     run_git(&site_dir(), &["checkout", "-b", &branch])?;
     Ok(format!("Switched to new branch '{}'", branch))
+}
+
+/// Discards EVERYTHING on the current branch that isn't on the live
+/// (main/master) branch - every uncommitted change in the working tree,
+/// AND every local commit this branch has that the live branch doesn't
+/// (a real `git reset --hard`, not just a working-tree discard like
+/// git_discard_file). On the live branch itself, that second part is a
+/// no-op (it can't have commits "ahead of itself"), so this just clears
+/// uncommitted changes there - the direct fix for accidentally editing
+/// straight on main and wanting to back out cleanly.
+///
+/// No partial/selective form of this - it's all-or-nothing by design, same
+/// as what "git reset --hard" itself means; the frontend is responsible for
+/// a clear, unambiguous confirmation before calling this, given it can
+/// discard real commits, not just uncommitted edits.
+#[tauri::command]
+pub fn reset_to_live(tracker: State<SelfWriteTracker>, open_files: State<OpenFiles>) -> Result<String, String> {
+    ensure_site_repo()?;
+    let dir = site_dir();
+    let live = guess_live_branch(&dir)
+        .ok_or_else(|| "Couldn't tell which branch is the live site (no \"main\" or \"master\", and more than one branch exists).".to_string())?;
+    mark_head_self_write(&tracker);
+    mark_open_files_self_write(&tracker, &open_files);
+    run_git(&dir, &["reset", "--hard", &live])?;
+    Ok(format!("Reset to match '{live}'"))
 }
 
 fn local_branch_names(dir: &Path) -> Result<Vec<String>, String> {
@@ -469,6 +541,40 @@ pub fn git_list_local_branches() -> Result<Vec<LocalBranch>, String> {
             LocalBranch { name, is_current, is_live }
         })
         .collect())
+}
+
+/// Branches that exist on the remote but have no local branch of the same
+/// name yet - a real gap otherwise: a plain clone already brings down every
+/// remote branch as a refs/remotes/origin/* ref (confirmed directly, not
+/// assumed - a fresh clone of a 5-branch repo had all 5 as remote-tracking
+/// refs immediately, no fetch needed), but nothing previously read or
+/// surfaced that data - the Drafts page only ever listed LOCAL branches, so
+/// a branch someone else pushed (or one pushed from a different machine)
+/// was invisible here even though the information was already on disk.
+#[tauri::command]
+pub fn git_list_remote_branches() -> Result<Vec<String>, String> {
+    ensure_site_repo()?;
+    let dir = site_dir();
+    let local = local_branch_names(&dir)?;
+    let raw = run_git(&dir, &["branch", "-r", "--format=%(refname:short)"])?;
+    let mut remote_only = Vec::new();
+    for line in raw.lines() {
+        let name = line.trim();
+        // Split on the FIRST "/" only - a branch name can itself contain
+        // one (e.g. "draft/dave"), so this isolates just the remote's own
+        // name prefix, not the whole path.
+        let Some((_remote, short)) = name.split_once('/') else { continue };
+        // "origin/HEAD" is a symbolic ref to the remote's own default
+        // branch, not a real branch of its own.
+        if short.is_empty() || short == "HEAD" {
+            continue;
+        }
+        if local.iter().any(|l| l == short) {
+            continue;
+        }
+        remote_only.push(short.to_string());
+    }
+    Ok(remote_only)
 }
 
 #[tauri::command]

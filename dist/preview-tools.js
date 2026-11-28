@@ -6,7 +6,7 @@
 // restart it when the toggle flips, and settings.js has no other reason to
 // depend on this module.
 
-import { activeTab, showError } from "./editor-core.js";
+import { activeTab, showError, currentAuthorName } from "./editor-core.js";
 
 const { invoke } = window.__TAURI__.core;
 
@@ -27,7 +27,7 @@ wire("status", "status-result", () => invoke("git_status"));
 
 wire("commit", "commit-result", () => {
   const message = document.getElementById("commit-msg").value || "Update from beedance-ssg-editor";
-  return invoke("git_commit", { message });
+  return invoke("git_commit", { message, author: currentAuthorName });
 });
 
 wire("start-draft", "draft-result", () => {

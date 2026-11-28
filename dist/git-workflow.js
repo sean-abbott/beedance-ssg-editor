@@ -35,6 +35,8 @@ import { showAppMainPage } from "./menus.js";
 const { invoke } = window.__TAURI__.core;
 
 const localDraftsList = document.getElementById("local-drafts-list");
+const remoteBranchesSection = document.getElementById("remote-branches-section");
+const remoteBranchesList = document.getElementById("remote-branches-list");
 const localDraftsDriftStatus = document.getElementById("local-drafts-drift-status");
 const localDraftsNewName = document.getElementById("local-drafts-new-name");
 const localDraftsStatus = document.getElementById("local-drafts-status");
@@ -563,18 +565,88 @@ const renderLocalDraftsList = (branches, prStates) => {
   }
 };
 
+// Branches on GitHub with no local branch of the same name yet - a plain
+// clone already brings all of them down as refs/remotes/origin/* (confirmed
+// directly against a real 5-branch repo, not assumed), this just never
+// surfaced that. "Check out" fetches+checks it out as a real local draft
+// (git_checkout_remote_branch, already used by the Reviews flow) - normal
+// editing afterward, not read-only review mode, since this is YOUR OWN
+// branch to pick back up, not someone else's PR to look at.
+const renderRemoteBranchesList = (branches) => {
+  remoteBranchesSection.style.display = branches.length > 0 ? "block" : "none";
+  remoteBranchesList.innerHTML = "";
+  for (const name of branches) {
+    const row = document.createElement("div");
+    row.className = "review-row";
+    row.appendChild(makeIcon("branch", "review-row-status-icon"));
+    const label = document.createElement("span");
+    label.className = "review-row-path";
+    label.textContent = name;
+    row.appendChild(label);
+
+    const checkoutButton = document.createElement("button");
+    checkoutButton.type = "button";
+    checkoutButton.className = "secondary";
+    checkoutButton.style.marginLeft = "auto";
+    checkoutButton.textContent = "Check out";
+    checkoutButton.addEventListener("click", () => checkoutRemoteBranch(name));
+    row.appendChild(checkoutButton);
+    remoteBranchesList.appendChild(row);
+  }
+};
+
+const checkoutRemoteBranch = async (name) => {
+  const proceed = await askConfirm(
+    "Check out this branch?",
+    `Bring "${name}" down from GitHub and switch to it? Open tabs close and reload from that branch.`,
+    "Check out"
+  );
+  if (!proceed) return;
+  localDraftsStatus.textContent = "Checking out...";
+  try {
+    if (activeTab) {
+      cancelTabAutosave(activeTab);
+      await invoke("write_file", {
+        path: activeTab,
+        content: activeTabFullContent(),
+        datetime: nowForZola(),
+        author: currentAuthorName,
+      });
+    }
+    if (!(await ensureNoUncheckpointedChanges())) {
+      localDraftsStatus.textContent = "";
+      return;
+    }
+    await invoke("git_checkout_remote_branch", { branch: name });
+    closeAllTabsQuietly();
+    await refreshFileList();
+    if (fileSelect.value) await openTab(fileSelect.value);
+    localDraftsStatus.textContent = "Checked out.";
+    await refreshLocalDrafts();
+    refreshDraftFeedback();
+    refreshDraftPrState();
+  } catch (err) {
+    localDraftsStatus.textContent = "";
+    showError(describeGitError(err));
+  }
+};
+
 const refreshLocalDrafts = async () => {
   try {
-    const [branches, prStateList] = await Promise.all([
+    const [branches, prStateList, remoteBranches] = await Promise.all([
       invoke("git_list_local_branches"),
       // Best-effort - no remote/token configured yet is normal early on,
       // and shouldn't block the draft list itself from rendering. An empty
       // map just means every row falls back to the "real loss" delete
       // wording, which is the safer default anyway.
       invoke("github_list_draft_pr_states").catch(() => []),
+      // Also best-effort - a repo with no remote configured yet (or not
+      // using GitHub) just shows no remote-branches section, same spirit.
+      invoke("git_list_remote_branches").catch(() => []),
     ]);
     const prStates = new Map(prStateList.map((s) => [s.branch, s]));
     renderLocalDraftsList(branches, prStates);
+    renderRemoteBranchesList(remoteBranches);
     updateBranchIndicator(branches);
   } catch (err) {
     localDraftsStatus.textContent = "ERROR: " + err;
@@ -895,15 +967,26 @@ document.getElementById("review-mode-exit").addEventListener("click", exitReview
 // Reviewing someone else's draft is a SEPARATE page (Reviews, below) - Sean,
 // testing the two sharing one page: "its confusing even me testing, let
 // alone someone new and non-technical."
-document.addEventListener("beedance:page-changed", (e) => {
-  if (e.detail.page !== "drafts") return;
+const refreshDraftsPageForActiveSite = () => {
   refreshLocalDrafts();
   refreshDraftFeedback();
   refreshDraftPrState();
   reviewChangesCommitMsg.value = "";
   reviewChangesStatus.textContent = "";
   refreshReviewChanges().catch((err) => showError(err));
+};
+
+document.addEventListener("beedance:page-changed", (e) => {
+  if (e.detail.page !== "drafts") return;
+  refreshDraftsPageForActiveSite();
 });
+
+// Also re-run on a site switch itself (the sidebar's site selector), not
+// just on navigating to the Drafts page - switching sites while Drafts was
+// already the visible page never fired page-changed, so its branch/draft
+// list kept showing the PREVIOUS site's data (see settings.js's identical
+// fix for the same missing trigger).
+document.addEventListener("beedance:site-changed", refreshDraftsPageForActiveSite);
 
 document.getElementById("drafts-page-reviews-link").addEventListener("click", (e) => {
   e.preventDefault();
@@ -1002,6 +1085,33 @@ localDraftsNewName.addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
     e.preventDefault();
     createNewDraft();
+  }
+});
+
+// File menu's "Revert to Live (main)..." - the direct fix for accidentally
+// editing straight on main (or a draft gone wrong) and wanting to back out
+// cleanly: a real `git reset --hard` to whatever branch is live, discarding
+// EVERY change on the current branch, committed or not - not a per-file
+// discard like Review Changes' own trash icon. Destructive and has no undo
+// of its own, so this is the one git-workflow.js action gated by a plain
+// askConfirm rather than the 3-way live-save warning (that warning is about
+// whether to proceed with SAVING toward main, a different question).
+document.getElementById("revert-to-live").addEventListener("click", async () => {
+  const proceed = await askConfirm(
+    "Revert to Live (main)?",
+    "Discards every change on this branch back to the live site - any uncommitted edits AND any checkpoints " +
+      "this branch has that Live doesn't. This can't be undone.",
+    "Revert"
+  );
+  if (!proceed) return;
+  try {
+    if (activeTab) cancelTabAutosave(activeTab);
+    closeAllTabsQuietly();
+    await invoke("reset_to_live");
+    await refreshFileList();
+    if (fileSelect.value) await openTab(fileSelect.value);
+  } catch (err) {
+    showError(describeGitError(err));
   }
 });
 
@@ -1190,6 +1300,33 @@ const discardReviewChangesFile = async (path) => {
   }
 };
 
+// The bulk version of the per-file discard above - every uncommitted
+// change on the current branch, not just one file, while keeping whatever
+// has already been checkpointed (unlike "Revert to Live", which also
+// throws away local commits). Closes/reopens every tab rather than
+// reloading each one individually - several could be stale at once here.
+const discardAllChanges = async () => {
+  const proceed = await askConfirm(
+    "Discard all changes?",
+    "Discard every uncommitted change on this branch? Checkpoints already made are kept. This can't be undone.",
+    "Discard all"
+  );
+  if (!proceed) return;
+  try {
+    if (activeTab) cancelTabAutosave(activeTab);
+    closeAllTabsQuietly();
+    await invoke("discard_all_changes");
+    reviewChangesSelected = null;
+    await refreshFileList();
+    if (fileSelect.value) await openTab(fileSelect.value);
+    await refreshReviewChanges();
+  } catch (err) {
+    showError(describeGitError(err));
+  }
+};
+
+document.getElementById("review-changes-discard-all").addEventListener("click", discardAllChanges);
+
 const renderReviewChangesList = () => {
   reviewChangesList.innerHTML = "";
   if (reviewChangesFiles.length === 0) {
@@ -1316,7 +1453,7 @@ document.getElementById("review-changes-commit").addEventListener("click", async
   }
   reviewChangesStatus.textContent = "Checkpointing...";
   try {
-    await invoke("git_commit", { message });
+    await invoke("git_commit", { message, author: currentAuthorName });
     reviewChangesCommitMsg.value = "";
     reviewChangesStatus.textContent = "Checkpointed.";
     await refreshReviewChanges();

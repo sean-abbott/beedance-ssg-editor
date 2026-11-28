@@ -573,6 +573,8 @@
         </div>
       </div>
 
+      <button type="button" id="revert-to-live" class="secondary" title="Discard every change on this branch - uncommitted AND committed - back to the live site"><svg class="icon"><use href="#icon-undo"/></svg>Revert to Live (main)&hellip;</button>
+
       <label>
         Open file:
         <span style="position: relative; display: inline-block;">
@@ -875,6 +877,12 @@
           <div id="local-drafts-normal">
             <div id="local-drafts-drift-status" style="font-size: 12px; margin-bottom: 10px;"></div>
             <div id="local-drafts-list" style="display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; margin-bottom: 12px;"></div>
+
+            <div id="remote-branches-section" style="display: none; margin-bottom: 12px;">
+              <div style="font-size: 12px; color: var(--muted); margin-bottom: 4px;">On GitHub, not yet on this computer:</div>
+              <div id="remote-branches-list" style="display: flex; flex-direction: column; gap: 4px; max-height: 160px; overflow-y: auto;"></div>
+            </div>
+
             <div style="display: flex; gap: 6px;">
               <input type="text" id="local-drafts-new-name" placeholder="New draft name" style="flex: 1;" />
               <button type="button" id="local-drafts-new-confirm" class="secondary">New draft</button>
@@ -920,6 +928,7 @@
             </div>
             <div id="review-changes-status" class="status-line" style="margin-top: 8px;"></div>
             <div class="card-footer">
+              <button type="button" id="review-changes-discard-all" class="secondary" style="color: var(--danger);" title="Discard every uncommitted change on this branch - keeps checkpoints already made"><svg class="icon"><use href="#icon-undo"/></svg>Discard all&hellip;</button>
               <input type="text" id="review-changes-commit-msg" placeholder="Describe what changed" style="flex: 1;" />
               <button id="review-changes-commit">Checkpoint</button>
             </div>

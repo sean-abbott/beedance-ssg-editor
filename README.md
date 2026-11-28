@@ -18,7 +18,9 @@ no build tools or command line needed.
 
 - **macOS**: download the `.dmg` (`aarch64` for Apple Silicon Macs, `x86_64`
   for Intel), open it, and drag the app into Applications.
-- **Windows**: download and run the `.msi` installer.
+- **Windows**: download and run the `-setup.exe` installer (`x64` for an Intel/AMD PC, `arm64`
+  for an ARM-based one, e.g. a Copilot+ PC) - prefer this over the `.msi` also provided, since
+  the security-warning bypass below isn't reliably available on the `.msi`.
 - **Linux**: download the `.deb` or `.rpm`, whichever matches your
   distribution.
 
@@ -30,7 +32,11 @@ at all); Windows says "Windows protected your PC". Both mean the same thing:
 this app isn't signed with a paid developer certificate. Which..I'm not going
 to pay for a developer certificate.
 
-- **Windows**: click "More info", then "Run anyway".
+- **Windows**: click "More info", then "Run anyway". If there's no "Run anyway" option (seen
+  with the `.msi` installer specifically - its SmartScreen integration doesn't reliably offer
+  the bypass the way the `.exe` does), either switch to the `-setup.exe` installer instead, or
+  right-click the downloaded installer → Properties → check "Unblock" at the bottom → OK, then
+  run it again.
 - **macOS**: right-click (or Control-click) the app in Applications and
   choose "Open", then confirm "Open" in the dialog that appears - you only
   need to do this once. If right-clicking doesn't offer an "Open" option (or

@@ -135,10 +135,18 @@ fn set_admin_token() -> Result<(), String> {
          people. Create one at https://dash.cloudflare.com/profile/api-tokens if you don't\n\
          have it yet."
     );
+    // Trimmed - a pasted token commonly brings a trailing newline/space
+    // along, which is syntactically invalid in an HTTP header value and
+    // produces an opaque "Invalid format for Authorization header" error
+    // from Cloudflare with no indication the token itself was ever even
+    // examined (found the hard way: this was the actual cause of a real
+    // 400 on the very first real run against a live account).
     let token: String = dialoguer::Password::new()
         .with_prompt("Cloudflare API token")
         .interact()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?
+        .trim()
+        .to_string();
 
     let mut config = load_config();
     config.admin_api_token = Some(token);
@@ -148,10 +156,17 @@ fn set_admin_token() -> Result<(), String> {
 }
 
 fn set_account_id() -> Result<(), String> {
+    // Trimmed in a separate statement, not chained straight off the `?` -
+    // dialoguer::Input is generic over T, and chaining .trim() immediately
+    // after the `?` breaks the type inference that would otherwise fix
+    // T = String from this let binding's own annotation (a real compiler
+    // error, not a style preference - found via the admin-token version of
+    // this exact fix).
     let account_id: String = dialoguer::Input::new()
         .with_prompt("Cloudflare account ID (shown in the R2 Overview page sidebar)")
         .interact_text()
         .map_err(|e| e.to_string())?;
+    let account_id = account_id.trim().to_string();
 
     let mut config = load_config();
     config.account_id = Some(account_id);
@@ -165,6 +180,7 @@ fn set_bucket() -> Result<(), String> {
         .with_prompt("R2 bucket name")
         .interact_text()
         .map_err(|e| e.to_string())?;
+    let bucket = bucket.trim().to_string();
 
     let mut config = load_config();
     config.bucket = Some(bucket);
@@ -178,10 +194,13 @@ fn set_access_key() -> Result<(), String> {
         .with_prompt("Access Key ID")
         .interact_text()
         .map_err(|e| e.to_string())?;
+    let access_key_id = access_key_id.trim().to_string();
     let secret_access_key: String = dialoguer::Password::new()
         .with_prompt("Secret Access Key")
         .interact()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?
+        .trim()
+        .to_string();
 
     let mut config = load_config();
     config.access_key_id = Some(access_key_id);
@@ -231,13 +250,25 @@ fn show_config() -> Result<(), String> {
 fn find_permission_group_id(admin_token: &str, name: &str) -> Result<String, String> {
     let encoded_name = name.replace(' ', "%20");
     let url = format!("{CF_API_BASE}/user/tokens/permission_groups?name={encoded_name}");
-    let body: serde_json::Value = ureq::get(&url)
+    // http_status_as_error(false): ureq's default turns a 4xx/5xx straight
+    // into Err(Error::StatusCode(code)), discarding the response body - but
+    // Cloudflare's actual error body (an "errors" array with the real
+    // reason) is the one thing that makes a failure here diagnosable.
+    // Opting out and checking status manually is the only way to see it.
+    let mut response = ureq::get(&url)
         .header("Authorization", &format!("Bearer {admin_token}"))
+        .config()
+        .http_status_as_error(false)
+        .build()
         .call()
-        .map_err(|e| e.to_string())?
-        .body_mut()
-        .read_json()
         .map_err(|e| e.to_string())?;
+    let status = response.status();
+    let text = response.body_mut().read_to_string().map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        return Err(format!("Cloudflare returned HTTP {status} looking up permission group \"{name}\": {text}"));
+    }
+    let body: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| format!("couldn't parse Cloudflare's response as JSON: {e} (body: {text})"))?;
 
     body["result"]
         .as_array()
@@ -286,14 +317,21 @@ fn create_user_key() -> Result<(), String> {
     });
 
     println!("Creating scoped token...");
-    let response: serde_json::Value = ureq::post(&format!("{CF_API_BASE}/user/tokens"))
+    let mut post_response = ureq::post(&format!("{CF_API_BASE}/user/tokens"))
         .header("Authorization", &format!("Bearer {admin_token}"))
         .header("Content-Type", "application/json")
+        .config()
+        .http_status_as_error(false)
+        .build()
         .send_json(&request_body)
-        .map_err(|e| e.to_string())?
-        .body_mut()
-        .read_json()
         .map_err(|e| e.to_string())?;
+    let post_status = post_response.status();
+    let post_text = post_response.body_mut().read_to_string().map_err(|e| e.to_string())?;
+    if !post_status.is_success() {
+        return Err(format!("Cloudflare returned HTTP {post_status} creating the scoped token: {post_text}"));
+    }
+    let response: serde_json::Value = serde_json::from_str(&post_text)
+        .map_err(|e| format!("couldn't parse Cloudflare's response as JSON: {e} (body: {post_text})"))?;
 
     let token_id = response["result"]["id"]
         .as_str()
@@ -347,11 +385,13 @@ fn test_upload() -> Result<(), String> {
         .with_initial_text(config.account_id.unwrap_or_default())
         .interact_text()
         .map_err(|e| e.to_string())?;
+    let account_id = account_id.trim().to_string();
     let bucket_name: String = dialoguer::Input::new()
         .with_prompt("R2 bucket name")
         .with_initial_text(config.bucket.unwrap_or_default())
         .interact_text()
         .map_err(|e| e.to_string())?;
+    let bucket_name = bucket_name.trim().to_string();
     // Reuse whatever create-user-key most recently generated rather than
     // making you retype it - only prompts if nothing's cached yet.
     let access_key = match config.access_key_id {
@@ -359,10 +399,13 @@ fn test_upload() -> Result<(), String> {
             println!("Access Key ID: {k} (from the last create-user-key run)");
             k
         }
-        None => dialoguer::Input::new()
-            .with_prompt("Access Key ID (from create-user-key)")
-            .interact_text()
-            .map_err(|e| e.to_string())?,
+        None => {
+            let raw: String = dialoguer::Input::new()
+                .with_prompt("Access Key ID (from create-user-key)")
+                .interact_text()
+                .map_err(|e| e.to_string())?;
+            raw.trim().to_string()
+        }
     };
     let secret_key = match config.secret_access_key {
         Some(s) => {
@@ -372,7 +415,9 @@ fn test_upload() -> Result<(), String> {
         None => dialoguer::Password::new()
             .with_prompt("Secret Access Key")
             .interact()
-            .map_err(|e| e.to_string())?,
+            .map_err(|e| e.to_string())?
+            .trim()
+            .to_string(),
     };
 
     let region = Region::Custom {

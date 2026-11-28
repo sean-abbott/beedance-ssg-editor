@@ -826,6 +826,11 @@ tagsPageFilter.addEventListener("input", renderTagsPageList);
 document.addEventListener("beedance:page-changed", (e) => {
   if (e.detail.page === "tags") loadTagsPage();
 });
+// A site switch (the sidebar's site selector) never fires page-changed, so
+// without this the list kept showing the PREVIOUS site's tags if this page
+// had already been visited once this session - same missing-trigger bug
+// fixed the same way in settings.js and git-workflow.js.
+document.addEventListener("beedance:site-changed", loadTagsPage);
 // Review mode can toggle while the Tags page happens to already be open -
 // re-render so Rename/Delete pick up the disabled state immediately rather
 // than only on the next navigation to this page.
