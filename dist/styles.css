@@ -1058,6 +1058,12 @@
       gap: 4px;
       font-size: 12px;
     }
+    /* A nested (dropdown-child) entry, indented under its top-level parent -
+       same contiguous-block invariant the drag/reorder logic in
+       site-menu.js relies on (a child always sits directly after its
+       parent in the list). */
+    .menu-entry-row.is-child { margin-left: 26px; }
+    .menu-entry-parent { flex-shrink: 0; max-width: 140px; }
     .menu-entry-row .menu-entry-name,
     .menu-entry-row .menu-entry-page-wrap,
     .menu-entry-row .menu-entry-url {

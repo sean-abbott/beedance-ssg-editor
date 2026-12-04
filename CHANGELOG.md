@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0 - 2026-12-03
+
+### Added
+
+- Menu page: a link can be nested under a top-level one (its "Parent"
+  dropdown), one level deep - for a theme whose template renders it as a
+  dropdown/submenu. Renaming a top-level entry updates its children's
+  parent automatically; removing one that has children asks whether to
+  remove them too or keep them, promoted back to top-level. See the
+  README's "Making a theme read the Menu page's data" for what a theme's
+  own template needs to do with this.
+
 ## 0.4.3 - 2026-11-28
 
 ### Fixed

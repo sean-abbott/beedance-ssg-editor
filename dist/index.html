@@ -316,6 +316,23 @@
     </div>
   </div>
 
+  <!-- A real 3-way choice, like live-save-warning-panel above - deleting a
+       top-level menu entry that has nested (dropdown) children under it
+       needs to say what happens to them, not just silently cascade. -->
+  <div id="menu-delete-parent-panel" class="modal-overlay" style="z-index: 25;">
+    <div class="modal">
+      <div class="modal-header"><h3 id="menu-delete-parent-title">Remove this link?</h3></div>
+      <div class="modal-body">
+        <p id="menu-delete-parent-message" style="margin: 0;"></p>
+      </div>
+      <div class="modal-footer">
+        <button id="menu-delete-parent-cancel" class="secondary">Cancel</button>
+        <button id="menu-delete-parent-keep" class="secondary">Keep them, un-nested</button>
+        <button id="menu-delete-parent-remove-all">Remove them too</button>
+      </div>
+    </div>
+  </div>
+
   <div id="error-panel" class="modal-overlay" style="z-index: 30;">
     <div class="modal modal-wide" style="max-height: 80vh;">
       <div class="modal-header"><h3 style="color: var(--danger);">Something went wrong</h3></div>
@@ -833,11 +850,13 @@
         <h2>Menu</h2>
         <p>
           The site's main navigation, top to bottom is left to right. Link to
-          an existing page, or paste a web address for anything else. Whether
-          this actually shows up as a menu on the live site depends on the
-          theme's own template looping over these entries - not every theme
-          does this yet; if your site's nav doesn't reflect a change made
-          here, that template is the place to check.
+          an existing page, or paste a web address for anything else. A link
+          can be nested under a top-level one (its Parent dropdown) to show
+          as a dropdown/submenu, one level deep. Whether any of this actually
+          shows up on the live site depends on the theme's own template
+          looping over these entries, and reading `parent` for the dropdown
+          part - not every theme does this yet; if your site's nav doesn't
+          reflect a change made here, that template is the place to check.
         </p>
       </div>
       <div class="panel" id="menu-page-section" style="padding: var(--space-3);">

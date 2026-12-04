@@ -1,12 +1,18 @@
 // Site menu editor: view/add/remove/reorder the site's main navigation,
 // backed by config.toml's [[extra.menu]] (get_site_menu/set_site_menu in
-// menu.rs) - the same {name, url} shape the bundled sample site's Abridge
-// theme already reads natively, so this same editor works whether or not
-// the site's actual theme happens to be Abridge.
+// menu.rs) - the same {name, url, parent} shape the bundled sample site's
+// Abridge theme already reads natively, so this same editor works whether
+// or not the site's actual theme happens to be Abridge.
 //
-// Flat, single-level only - neither this data model nor the site's own
-// template render a submenu/dropdown for a page's children. Multi-level
-// nav editing is separate, not-yet-built future work (see pws-ws2).
+// One level of nesting: a row can be "nested under" any top-level row via
+// its Parent dropdown, which renders as a dropdown/submenu in a theme whose
+// template reads `parent` (see the README's theme-setup notes). Rows are
+// always kept in "grouped" order - a nested row sits directly after the
+// top-level row it's nested under - both for display and for what
+// set_site_menu saves (menu.rs's own writer also re-groups defensively, but
+// this module maintains the invariant itself too so up/down/drag have a
+// simple contiguous block to work with). A child cannot itself be chosen as
+// another row's parent - only one level deep.
 
 import {
   wirePanelKeys,
@@ -96,6 +102,83 @@ const openCreatePanel = (row, kind) => {
   createInput.focus();
 };
 
+// Indices of every top-level (unnested) row, in their current display order.
+const topLevelIndices = () => rows.map((_, idx) => idx).filter((idx) => !rows[idx].parent);
+
+// Exclusive end index of the contiguous block starting at a top-level row's
+// index - itself plus every row immediately following it that's nested
+// under it (children are always kept contiguous right after their parent,
+// see the module doc comment).
+const groupEnd = (topIdx) => {
+  let j = topIdx + 1;
+  while (j < rows.length && rows[j].parent) j++;
+  return j;
+};
+
+// Swaps two adjacent blocks of `rows` in place: [startA, endA) and
+// [endA, endB) trade places. Used to move a whole top-level group (itself
+// plus its children) past an adjacent one in a single step, regardless of
+// how many children either side has.
+const swapAdjacentBlocks = (startA, endA, endB) => {
+  const blockA = rows.slice(startA, endA);
+  const blockB = rows.slice(endA, endB);
+  rows.splice(startA, endB - startA, ...blockB, ...blockA);
+};
+
+// A real 3-way choice (cancel / keep children, un-nested / remove them too)
+// for deleting a top-level entry that has its own nested children -
+// mirrors git-workflow.js's live-save warning panel, which has the same
+// "ask, don't just cascade or just block" shape.
+const menuDeleteParentPanel = document.getElementById("menu-delete-parent-panel");
+const menuDeleteParentMessage = document.getElementById("menu-delete-parent-message");
+let menuDeleteParentResolve = null;
+
+const askMenuDeleteParentChoice = (name, childCount) =>
+  new Promise((resolve) => {
+    menuDeleteParentMessage.textContent =
+      `"${name}" has ${childCount} link${childCount === 1 ? "" : "s"} nested under it. ` +
+      `Remove those too, or keep them as top-level links?`;
+    menuDeleteParentResolve = resolve;
+    menuDeleteParentPanel.style.display = "flex";
+  });
+
+const closeMenuDeleteParentChoice = (outcome) => {
+  menuDeleteParentPanel.style.display = "none";
+  if (menuDeleteParentResolve) menuDeleteParentResolve(outcome);
+  menuDeleteParentResolve = null;
+};
+
+document.getElementById("menu-delete-parent-cancel").addEventListener("click", () => closeMenuDeleteParentChoice("cancel"));
+document.getElementById("menu-delete-parent-keep").addEventListener("click", () => closeMenuDeleteParentChoice("keep"));
+document.getElementById("menu-delete-parent-remove-all").addEventListener("click", () => closeMenuDeleteParentChoice("remove-all"));
+wirePanelKeys(menuDeleteParentPanel, "menu-delete-parent-remove-all", "menu-delete-parent-cancel");
+
+// Reassigns `row`'s nesting (null/"" = top level, otherwise the name of an
+// existing top-level row) and moves it to sit directly after that parent's
+// last existing child (or right after the parent itself if it has none
+// yet) - keeping the contiguous-block invariant intact. If `row` currently
+// has its own children, they're promoted to top-level first: one level of
+// nesting only, so a row that's itself being nested under something else
+// can't keep grandchildren.
+const onParentChange = (row, newParentName) => {
+  if (!row.parent) {
+    for (const r of rows) {
+      if (r.parent === row.name) r.parent = null;
+    }
+  }
+  rows.splice(rows.indexOf(row), 1);
+  row.parent = newParentName || null;
+  if (row.parent) {
+    const parentIdx = rows.findIndex((r) => !r.parent && r.name === row.parent);
+    let insertAt = parentIdx + 1;
+    while (insertAt < rows.length && rows[insertAt].parent === row.parent) insertAt++;
+    rows.splice(insertAt, 0, row);
+  } else {
+    rows.push(row);
+  }
+  renderSiteMenuList();
+};
+
 const renderSiteMenuList = () => {
   siteMenuList.innerHTML = "";
   const isReviewing = reviewModeActive != null;
@@ -103,76 +186,95 @@ const renderSiteMenuList = () => {
   document.getElementById("site-menu-save").disabled = isReviewing;
   rows.forEach((row, i) => {
     const el = document.createElement("div");
-    el.className = "menu-entry-row";
+    el.className = row.parent ? "menu-entry-row is-child" : "menu-entry-row";
 
     // Drag to reorder - the up/down buttons below work fine for a small
     // nudge, but repeatedly clicking "up" at a fixed mouse position to move
     // something a long way doesn't keep hitting the same row (each click
     // reshuffles which row's button ends up under the cursor next). A drag
-    // sidesteps that entirely: the dragged row's own element visually
-    // tracks the pointer for the whole gesture (a CSS transform, not a
+    // sidesteps that entirely: the dragged block's own elements visually
+    // track the pointer for the whole gesture (a CSS transform, not a
     // rebuild - rebuilding mid-drag would drop the pointer capture this
     // relies on), and the array only actually reorders once, on release.
+    //
+    // Only top-level rows are draggable, and a whole group (the row plus
+    // every child nested under it) moves together - a nested row reorders
+    // via its up/down buttons instead, bounded to its own siblings. Target
+    // detection uses the OTHER top-level rows' real on-screen position
+    // (not a fixed row-height assumption), since groups vary in size once
+    // some have children and others don't.
     const dragHandle = document.createElement("span");
     dragHandle.className = "menu-entry-drag";
-    dragHandle.title = "Drag to reorder";
+    dragHandle.title = row.parent ? "" : "Drag to reorder";
     // An SVG grip icon rather than a Unicode glyph (the earlier "⠿" was
     // hard to see - too small/faint, and glyph rendering/legibility varies
     // across this app's 3 target webviews anyway) - vector paths render
     // identically everywhere, unlike font glyph coverage/hinting.
     dragHandle.appendChild(makeIcon("grip"));
-    if (isReviewing) dragHandle.style.cursor = "default";
+    if (isReviewing || row.parent) dragHandle.style.cursor = "default";
     dragHandle.addEventListener("pointerdown", (e) => {
-      if (isReviewing) return;
+      if (isReviewing || row.parent) return;
       e.preventDefault();
-      const startIndex = i;
+      const groupStart = i;
+      const groupLen = groupEnd(i) - i;
+      const draggedRows = rows.slice(groupStart, groupStart + groupLen);
       const startY = e.clientY;
-      const rowHeight = el.getBoundingClientRect().height + 6;
-      // A fixed snapshot of the OTHER rows' elements, taken before the
-      // indicator (below) becomes a sibling of theirs too - inserting the
-      // indicator shifts live DOM indices around as it moves, so computing
-      // "which element to insert before" against this stable array (never
-      // touched again during the drag) instead of a live children lookup
-      // keeps that math correct throughout.
+      // A fixed snapshot, taken before the indicator (below) becomes a
+      // sibling and shifts live DOM positions around - rowEls stays index-
+      // aligned with `rows` as it stood at the start of the drag.
       const rowEls = Array.from(siteMenuList.children);
+      const groupEls = rowEls.slice(groupStart, groupStart + groupLen);
       dragHandle.setPointerCapture(e.pointerId);
-      el.classList.add("dragging");
+      groupEls.forEach((ge) => ge.classList.add("dragging"));
+
+      // Every OTHER top-level row's object + element - what the dragged
+      // block can land before. Fixed for the whole gesture: these rows
+      // don't move (only the dragged block's elements get a CSS transform),
+      // so their rects stay valid reference points throughout.
+      const otherTops = rows
+        .map((r, idx) => ({ r, idx }))
+        .filter(({ r, idx }) => !r.parent && (idx < groupStart || idx >= groupStart + groupLen));
+      const otherTopEls = otherTops.map(({ idx }) => rowEls[idx]);
 
       const indicator = document.createElement("div");
       indicator.className = "menu-entry-drop-indicator";
 
-      const computeTargetIndex = (clientY) => {
-        const deltaRows = Math.round((clientY - startY) / rowHeight);
-        return Math.min(rows.length - 1, Math.max(0, startIndex + deltaRows));
+      // Which existing top-level row (or null, meaning "the very end") the
+      // dragged block should land directly before, based on where its
+      // pointer currently is relative to each candidate's own vertical
+      // midpoint.
+      const computeTargetBefore = (clientY) => {
+        for (let k = 0; k < otherTops.length; k++) {
+          const rect = otherTopEls[k].getBoundingClientRect();
+          if (clientY < rect.top + rect.height / 2) return otherTops[k].r;
+        }
+        return null;
       };
-      // targetIndex is where the dragged row will land among the OTHER
-      // (rowEls) rows once removed from its own original slot - one slot
-      // earlier in rowEls-space than targetIndex once the drop point has
-      // passed the dragged row's own original position, since that's one
-      // fewer "other" row separating the start of the list from there.
-      const placeIndicator = (targetIndex) => {
-        const boundary = targetIndex < startIndex ? targetIndex : targetIndex + 1;
-        siteMenuList.insertBefore(indicator, rowEls[boundary] || null);
+      const placeIndicator = (targetBefore) => {
+        const beforeEl = targetBefore ? rowEls[rows.indexOf(targetBefore)] : null;
+        siteMenuList.insertBefore(indicator, beforeEl);
       };
-      placeIndicator(startIndex);
+      let currentTarget = computeTargetBefore(startY);
+      placeIndicator(currentTarget);
 
       const onMove = (moveEvent) => {
-        el.style.transform = `translateY(${moveEvent.clientY - startY}px)`;
-        placeIndicator(computeTargetIndex(moveEvent.clientY));
+        groupEls.forEach((ge) => (ge.style.transform = `translateY(${moveEvent.clientY - startY}px)`));
+        currentTarget = computeTargetBefore(moveEvent.clientY);
+        placeIndicator(currentTarget);
       };
-      const onUp = (upEvent) => {
+      const onUp = () => {
         document.removeEventListener("pointermove", onMove);
         document.removeEventListener("pointerup", onUp);
-        el.classList.remove("dragging");
-        el.style.transform = "";
+        groupEls.forEach((ge) => {
+          ge.classList.remove("dragging");
+          ge.style.transform = "";
+        });
         indicator.remove();
 
-        const targetIndex = computeTargetIndex(upEvent.clientY);
-        if (targetIndex !== startIndex) {
-          const [moved] = rows.splice(startIndex, 1);
-          rows.splice(targetIndex, 0, moved);
-          renderSiteMenuList();
-        }
+        rows.splice(groupStart, groupLen);
+        const insertAt = currentTarget ? rows.indexOf(currentTarget) : rows.length;
+        rows.splice(insertAt, 0, ...draggedRows);
+        renderSiteMenuList();
       };
       document.addEventListener("pointermove", onMove);
       document.addEventListener("pointerup", onUp);
@@ -183,9 +285,16 @@ const renderSiteMenuList = () => {
     up.className = "secondary";
     up.textContent = "▲";
     up.title = "Move up";
-    up.disabled = i === 0 || isReviewing;
+    up.disabled =
+      isReviewing || (row.parent ? i === 0 || rows[i - 1].parent !== row.parent : topLevelIndices().indexOf(i) === 0);
     up.addEventListener("click", () => {
-      [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]];
+      if (!row.parent) {
+        const tops = topLevelIndices();
+        const p = tops.indexOf(i);
+        if (p > 0) swapAdjacentBlocks(tops[p - 1], i, groupEnd(i));
+      } else if (i > 0 && rows[i - 1].parent === row.parent) {
+        [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]];
+      }
       renderSiteMenuList();
     });
 
@@ -194,9 +303,19 @@ const renderSiteMenuList = () => {
     down.className = "secondary";
     down.textContent = "▼";
     down.title = "Move down";
-    down.disabled = i === rows.length - 1 || isReviewing;
+    down.disabled =
+      isReviewing ||
+      (row.parent
+        ? i === rows.length - 1 || rows[i + 1].parent !== row.parent
+        : topLevelIndices().indexOf(i) === topLevelIndices().length - 1);
     down.addEventListener("click", () => {
-      [rows[i + 1], rows[i]] = [rows[i], rows[i + 1]];
+      if (!row.parent) {
+        const tops = topLevelIndices();
+        const p = tops.indexOf(i);
+        if (p < tops.length - 1) swapAdjacentBlocks(i, tops[p + 1], groupEnd(tops[p + 1]));
+      } else if (i < rows.length - 1 && rows[i + 1].parent === row.parent) {
+        [rows[i + 1], rows[i]] = [rows[i], rows[i + 1]];
+      }
       renderSiteMenuList();
     });
 
@@ -207,8 +326,43 @@ const renderSiteMenuList = () => {
     nameInput.value = row.name;
     nameInput.disabled = isReviewing;
     nameInput.addEventListener("input", () => {
-      row.name = nameInput.value;
+      // A top-level entry's name is what its children's `parent` field
+      // points at - keep those pointed at it live as it's retyped, rather
+      // than silently detaching every child from a renamed parent.
+      const oldName = row.name;
+      const newName = nameInput.value;
+      if (!row.parent && oldName !== newName) {
+        for (const r of rows) {
+          if (r !== row && r.parent === oldName) r.parent = newName;
+        }
+      }
+      row.name = newName;
     });
+    nameInput.addEventListener("blur", () => {
+      // The Parent dropdown on any child row shows its parent's name as
+      // plain option text, which a mid-edit rename (above) doesn't retouch
+      // live - re-render once editing settles so no dropdown is left
+      // showing a stale label.
+      if (!row.parent && rows.some((r) => r.parent === row.name)) renderSiteMenuList();
+    });
+
+    const parentSelect = document.createElement("select");
+    parentSelect.className = "menu-entry-parent";
+    parentSelect.title = "Nest under";
+    parentSelect.disabled = isReviewing;
+    const topOpt = document.createElement("option");
+    topOpt.value = "";
+    topOpt.textContent = "Top level";
+    parentSelect.appendChild(topOpt);
+    for (const candidate of rows) {
+      if (candidate === row || candidate.parent) continue;
+      const opt = document.createElement("option");
+      opt.value = candidate.name;
+      opt.textContent = candidate.name || "(untitled)";
+      parentSelect.appendChild(opt);
+    }
+    parentSelect.value = row.parent || "";
+    parentSelect.addEventListener("change", () => onParentChange(row, parentSelect.value));
 
     const kindSelect = document.createElement("select");
     kindSelect.className = "menu-entry-kind";
@@ -305,12 +459,24 @@ const renderSiteMenuList = () => {
     remove.appendChild(makeIcon("trash"));
     remove.title = "Remove this link";
     remove.disabled = isReviewing;
-    remove.addEventListener("click", () => {
-      rows.splice(i, 1);
+    remove.addEventListener("click", async () => {
+      const children = row.parent ? [] : rows.filter((r) => r.parent === row.name);
+      if (children.length > 0) {
+        const outcome = await askMenuDeleteParentChoice(row.name, children.length);
+        if (outcome === "cancel") return;
+        if (outcome === "remove-all") {
+          rows = rows.filter((r) => r !== row && !children.includes(r));
+        } else {
+          for (const child of children) child.parent = null;
+          rows = rows.filter((r) => r !== row);
+        }
+      } else {
+        rows.splice(rows.indexOf(row), 1);
+      }
       renderSiteMenuList();
     });
 
-    el.append(dragHandle, up, down, nameInput, kindSelect, pageWrap, newBadge, urlInput, remove);
+    el.append(dragHandle, up, down, nameInput, kindSelect, pageWrap, newBadge, urlInput, parentSelect, remove);
     siteMenuList.appendChild(el);
   });
 };
@@ -335,6 +501,7 @@ const loadSiteMenu = async () => {
         kind: isExternal ? "external" : "page",
         pageUrl: isExternal ? (linkablePages[0] ? zolaUrlForPage(linkablePages[0].path) : "") : e.url,
         externalUrl: isExternal ? e.url : "",
+        parent: e.parent || null,
       };
     });
     renderSiteMenuList();
@@ -367,6 +534,7 @@ document.getElementById("site-menu-add").addEventListener("click", () => {
     kind: "page",
     pageUrl: linkablePages[0] ? zolaUrlForPage(linkablePages[0].path) : "",
     externalUrl: "",
+    parent: null,
   });
   renderSiteMenuList();
 });
@@ -453,7 +621,7 @@ const saveSiteMenu = async () => {
       setSiteMenuStatus("Every link needs a label and a destination.", "error");
       return false;
     }
-    entries.push({ name, url });
+    entries.push({ name, url, parent: row.parent || null });
   }
   setSiteMenuStatus("Saving...", null);
   try {
