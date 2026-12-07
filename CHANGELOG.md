@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.0 - 2026-12-06
+
+### Added
+
+- Keyboard shortcuts in the Editor for Bold (Ctrl/Cmd+B), Italic (Ctrl/Cmd+I),
+  Link (Ctrl/Cmd+K), Heading/Subheading (Ctrl/Cmd+Alt+2/3), and Quote
+  (Ctrl/Cmd+Shift+.) - each toolbar button's hover tooltip now shows its
+  shortcut too. Inline code and the two list buttons intentionally have no
+  shortcut - no clear standard convention for those across other editors.
+
+## 0.5.2 - 2026-12-06
+
+### Fixed
+
+- A page or section created via the Menu page's "Add link..." (New
+  page.../New section...) never showed up on the Pages page afterward -
+  that creation path had no way to tell Pages its cached list was stale.
+  Pages now reloads its list every time you navigate to it, the same way
+  Drafts and Settings already do, rather than only on the very first visit
+  each session.
+
 ## 0.5.1 - 2026-12-06
 
 ### Fixed

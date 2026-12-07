@@ -438,6 +438,41 @@ document.getElementById("fmt-quote").addEventListener("click", withActiveTab(() 
 document.getElementById("fmt-ul").addEventListener("click", withActiveTab(() => prefixLines("- ")));
 document.getElementById("fmt-ol").addEventListener("click", withActiveTab(numberLines));
 
+// Keyboard shortcuts for the formatting actions that have a clear
+// cross-editor convention (Sean's own picks where more than one
+// convention exists - see the project history for which). A separate
+// listener from editor-core.js's own undo/redo one on this same element -
+// both just run independently, since none of these keys overlap. `e.code`
+// (the physical key) rather than `e.key` for the digit/punctuation ones:
+// e.key for a punctuation key changes under Shift (Shift+Period is ">",
+// not "."), which would silently break matching Ctrl+Shift+. as written.
+editorEl.addEventListener("keydown", (e) => {
+  // Not withActiveTab (its wrapper drops the event argument this needs) -
+  // same "no open tab, do nothing" guard, just written out directly.
+  if (!activeTab) return;
+  const mod = e.ctrlKey || e.metaKey;
+  if (!mod) return;
+  if (e.altKey && e.code === "Digit2") {
+    e.preventDefault();
+    prefixLines("## ");
+  } else if (e.altKey && e.code === "Digit3") {
+    e.preventDefault();
+    prefixLines("### ");
+  } else if (e.shiftKey && e.code === "Period") {
+    e.preventDefault();
+    prefixLines("> ");
+  } else if (!e.altKey && !e.shiftKey && e.key.toLowerCase() === "b") {
+    e.preventDefault();
+    wrapSelection("**", "**");
+  } else if (!e.altKey && !e.shiftKey && e.key.toLowerCase() === "i") {
+    e.preventDefault();
+    wrapSelection("_", "_");
+  } else if (!e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    openLinkPanel();
+  }
+});
+
 // Plain number inputs, not <input type="datetime-local"> - that input
 // type is a known weak spot in WebKitGTK (this app's Linux webview
 // engine), historically with no real native picker and unreliable
