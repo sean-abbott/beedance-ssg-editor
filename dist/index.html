@@ -316,6 +316,23 @@
     </div>
   </div>
 
+  <!-- A real 3-way choice, like live-save-warning-panel above - deleting a
+       top-level menu entry that has nested (dropdown) children under it
+       needs to say what happens to them, not just silently cascade. -->
+  <div id="menu-delete-parent-panel" class="modal-overlay" style="z-index: 25;">
+    <div class="modal">
+      <div class="modal-header"><h3 id="menu-delete-parent-title">Remove this link?</h3></div>
+      <div class="modal-body">
+        <p id="menu-delete-parent-message" style="margin: 0;"></p>
+      </div>
+      <div class="modal-footer">
+        <button id="menu-delete-parent-cancel" class="secondary">Cancel</button>
+        <button id="menu-delete-parent-keep" class="secondary">Keep them, un-nested</button>
+        <button id="menu-delete-parent-remove-all">Remove them too</button>
+      </div>
+    </div>
+  </div>
+
   <div id="error-panel" class="modal-overlay" style="z-index: 30;">
     <div class="modal modal-wide" style="max-height: 80vh;">
       <div class="modal-header"><h3 style="color: var(--danger);">Something went wrong</h3></div>
@@ -371,10 +388,12 @@
       <div id="tags-panel-chips" style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; min-height: 24px;"></div>
 
       <div style="display: flex; gap: 6px; margin-bottom: 8px;">
-        <input type="text" id="tags-panel-input" list="tags-panel-datalist" placeholder="Add a tag" style="flex: 1;" />
+        <span style="position: relative; display: inline-block; flex: 1;">
+          <input type="text" id="tags-panel-input" autocomplete="off" placeholder="Add a tag" style="width: 100%;" />
+          <div id="tags-panel-results" class="search-combobox-results"></div>
+        </span>
         <button type="button" id="tags-panel-add" class="secondary">Add</button>
       </div>
-      <datalist id="tags-panel-datalist"></datalist>
 
       <div id="tags-panel-status" class="status-line" style="margin-bottom: 8px;"></div>
       </div>
@@ -563,15 +582,10 @@
         </div>
       </div>
 
-      <div class="menu" id="insert-menu">
-        <button class="secondary" title="Insert into the page"><svg class="icon"><use href="#icon-image"/></svg>Insert<svg class="icon" style="width:12px;height:12px;"><use href="#icon-chevron-down"/></svg></button>
-        <div class="menu-dropdown">
-          <button id="fmt-image" title="Insert image"><svg class="icon"><use href="#icon-image"/></svg>Image&hellip;</button>
-          <button id="fmt-image-url" title="Insert image from a web link"><svg class="icon"><use href="#icon-image-link"/></svg>Image from a web link&hellip;</button>
-          <button id="fmt-date" title="Set this page's date/time"><svg class="icon"><use href="#icon-calendar"/></svg>Date/time&hellip;</button>
-          <button id="fmt-tags" title="Add/remove tags"><svg class="icon"><use href="#icon-tag"/></svg>Tags&hellip;</button>
-        </div>
-      </div>
+      <button type="button" id="fmt-image" class="secondary" title="Insert image"><svg class="icon"><use href="#icon-image"/></svg>Image&hellip;</button>
+      <button type="button" id="fmt-image-url" class="secondary" title="Insert image from a web link"><svg class="icon"><use href="#icon-image-link"/></svg>Image from a web link&hellip;</button>
+      <button type="button" id="fmt-date" class="secondary" title="Set this page's date/time"><svg class="icon"><use href="#icon-calendar"/></svg>Date/time&hellip;</button>
+      <button type="button" id="fmt-tags" class="secondary" title="Add/remove tags"><svg class="icon"><use href="#icon-tag"/></svg>Tags&hellip;</button>
 
       <button type="button" id="revert-to-live" class="secondary" title="Discard every change on this branch - uncommitted AND committed - back to the live site"><svg class="icon"><use href="#icon-undo"/></svg>Revert to Live (main)&hellip;</button>
 
@@ -596,15 +610,15 @@
         <button id="redo-button" class="secondary btn-icon" title="Redo (Ctrl+Shift+Z)"><svg class="icon"><use href="#icon-redo"/></svg></button>
       </div>
       <div class="toolbar-group" title="Inline formatting">
-        <button id="fmt-bold" class="secondary btn-icon" title="Bold"><strong>B</strong></button>
-        <button id="fmt-italic" class="secondary btn-icon" title="Italic"><em>I</em></button>
+        <button id="fmt-bold" class="secondary btn-icon" title="Bold (Ctrl+B)"><strong>B</strong></button>
+        <button id="fmt-italic" class="secondary btn-icon" title="Italic (Ctrl+I)"><em>I</em></button>
         <button id="fmt-code" class="secondary btn-icon" title="Inline code" style="font-family: monospace;">{ }</button>
-        <button id="fmt-link" class="secondary btn-icon" title="Link"><svg class="icon"><use href="#icon-link"/></svg></button>
+        <button id="fmt-link" class="secondary btn-icon" title="Link (Ctrl+K)"><svg class="icon"><use href="#icon-link"/></svg></button>
       </div>
       <div class="toolbar-group" style="border-right: none;" title="Block formatting">
-        <button id="fmt-h2" class="secondary btn-icon" title="Heading" style="font-weight:700;">H2</button>
-        <button id="fmt-h3" class="secondary btn-icon" title="Subheading" style="font-weight:700; font-size: 11px;">H3</button>
-        <button id="fmt-quote" class="secondary btn-icon" title="Quote">&ldquo;</button>
+        <button id="fmt-h2" class="secondary btn-icon" title="Heading (Ctrl+Alt+2)" style="font-weight:700;">H2</button>
+        <button id="fmt-h3" class="secondary btn-icon" title="Subheading (Ctrl+Alt+3)" style="font-weight:700; font-size: 11px;">H3</button>
+        <button id="fmt-quote" class="secondary btn-icon" title="Quote (Ctrl+Shift+.)">&ldquo;</button>
         <button id="fmt-ul" class="secondary btn-icon" title="Bulleted list"><svg class="icon"><use href="#icon-list-bullet"/></svg></button>
         <button id="fmt-ol" class="secondary btn-icon" title="Numbered list"><svg class="icon"><use href="#icon-list-numbered"/></svg></button>
       </div>
@@ -833,11 +847,13 @@
         <h2>Menu</h2>
         <p>
           The site's main navigation, top to bottom is left to right. Link to
-          an existing page, or paste a web address for anything else. Whether
-          this actually shows up as a menu on the live site depends on the
-          theme's own template looping over these entries - not every theme
-          does this yet; if your site's nav doesn't reflect a change made
-          here, that template is the place to check.
+          an existing page, or paste a web address for anything else. A link
+          can be nested under a top-level one (its Parent dropdown) to show
+          as a dropdown/submenu, one level deep. Whether any of this actually
+          shows up on the live site depends on the theme's own template
+          looping over these entries, and reading `parent` for the dropdown
+          part - not every theme does this yet; if your site's nav doesn't
+          reflect a change made here, that template is the place to check.
         </p>
       </div>
       <div class="panel" id="menu-page-section" style="padding: var(--space-3);">

@@ -438,6 +438,41 @@ document.getElementById("fmt-quote").addEventListener("click", withActiveTab(() 
 document.getElementById("fmt-ul").addEventListener("click", withActiveTab(() => prefixLines("- ")));
 document.getElementById("fmt-ol").addEventListener("click", withActiveTab(numberLines));
 
+// Keyboard shortcuts for the formatting actions that have a clear
+// cross-editor convention (Sean's own picks where more than one
+// convention exists - see the project history for which). A separate
+// listener from editor-core.js's own undo/redo one on this same element -
+// both just run independently, since none of these keys overlap. `e.code`
+// (the physical key) rather than `e.key` for the digit/punctuation ones:
+// e.key for a punctuation key changes under Shift (Shift+Period is ">",
+// not "."), which would silently break matching Ctrl+Shift+. as written.
+editorEl.addEventListener("keydown", (e) => {
+  // Not withActiveTab (its wrapper drops the event argument this needs) -
+  // same "no open tab, do nothing" guard, just written out directly.
+  if (!activeTab) return;
+  const mod = e.ctrlKey || e.metaKey;
+  if (!mod) return;
+  if (e.altKey && e.code === "Digit2") {
+    e.preventDefault();
+    prefixLines("## ");
+  } else if (e.altKey && e.code === "Digit3") {
+    e.preventDefault();
+    prefixLines("### ");
+  } else if (e.shiftKey && e.code === "Period") {
+    e.preventDefault();
+    prefixLines("> ");
+  } else if (!e.altKey && !e.shiftKey && e.key.toLowerCase() === "b") {
+    e.preventDefault();
+    wrapSelection("**", "**");
+  } else if (!e.altKey && !e.shiftKey && e.key.toLowerCase() === "i") {
+    e.preventDefault();
+    wrapSelection("_", "_");
+  } else if (!e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    openLinkPanel();
+  }
+});
+
 // Plain number inputs, not <input type="datetime-local"> - that input
 // type is a known weak spot in WebKitGTK (this app's Linux webview
 // engine), historically with no real native picker and unreliable
@@ -544,18 +579,25 @@ document.getElementById("date-panel-confirm").addEventListener("click", async ()
   }
 });
 
-// Tags: chips (add via a text input + native <datalist> autocomplete
+// Tags: chips (add via a text input + a real search-combobox dropdown -
+// see createSearchCombobox in editor-core.js, not a native <datalist> -
 // against every tag already used anywhere on the site, remove via each
 // chip's own × ) rather than hand-editing the raw
 // `tags = ["a", "b"]` TOML array line - and the autocomplete nudges
 // toward reusing an existing tag instead of minting a near-duplicate
 // (this site's real content already has both "Newsletter" and
-// "newsletter" as separate tags).
+// "newsletter" as separate tags). A native <datalist> was tried first,
+// but its keyboard interaction (arrow down to highlight a suggestion,
+// Enter to accept it) doesn't reliably work across this app's target
+// webviews - and worse, isn't something JS can even detect or fix, since
+// a datalist's own highlighted-option state isn't exposed to script at
+// all. The shared combobox owns its own keyboard state instead.
 let tagsPanelTags = [];
+let tagsPanelAllTags = [];
 const tagsPanel = document.getElementById("tags-panel");
 const tagsPanelChips = document.getElementById("tags-panel-chips");
 const tagsPanelInput = document.getElementById("tags-panel-input");
-const tagsPanelDatalist = document.getElementById("tags-panel-datalist");
+const tagsPanelResults = document.getElementById("tags-panel-results");
 const tagsPanelStatus = document.getElementById("tags-panel-status");
 
 const renderTagsPanelChips = () => {
@@ -592,6 +634,21 @@ const addTagFromInput = () => {
   renderTagsPanelChips();
 };
 
+// Picking a suggestion (by click, or by arrow-down-then-Enter) fills the
+// input with its exact text and adds it immediately - no separate "Add"
+// click needed just because it came from the dropdown rather than being
+// freshly typed.
+const tagsPanelCombobox = createSearchCombobox({
+  input: tagsPanelInput,
+  resultsEl: tagsPanelResults,
+  // Tags already on this page are left out of their own suggestions -
+  // nothing useful about re-suggesting a tag you've already added.
+  getEntries: () =>
+    tagsPanelAllTags.filter((t) => !tagsPanelTags.some((existing) => existing.toLowerCase() === t.toLowerCase())).map((t) => ({ label: t })),
+  getCurrentLabel: () => "",
+  onSelect: () => addTagFromInput(),
+});
+
 document.getElementById("fmt-tags").addEventListener(
   "click",
   withActiveTab(async () => {
@@ -602,13 +659,8 @@ document.getElementById("fmt-tags").addEventListener(
         invoke("list_all_tags"),
       ]);
       tagsPanelTags = [...current];
+      tagsPanelAllTags = allTags;
       renderTagsPanelChips();
-      tagsPanelDatalist.innerHTML = "";
-      for (const tag of allTags) {
-        const opt = document.createElement("option");
-        opt.value = tag;
-        tagsPanelDatalist.appendChild(opt);
-      }
     } catch (err) {
       tagsPanelStatus.textContent = "";
       showError(err);
@@ -619,7 +671,24 @@ document.getElementById("fmt-tags").addEventListener(
   })
 );
 
-document.getElementById("tags-panel-add").addEventListener("click", addTagFromInput);
+// mousedown, not click, with preventDefault - the combobox's own blur
+// handler (createSearchCombobox) wipes tagsPanelInput's value the instant
+// it loses focus, which a plain click on this button would otherwise
+// trigger (blur fires before click) and silently lose whatever was typed.
+// Suppressing the mousedown's default focus-shift keeps the input focused
+// so blur never fires, same trick the combobox uses for its own result
+// rows. tags-panel-confirm (Save) needs the same guard for the same
+// reason - see its own comment below.
+const tagsPanelAddButton = document.getElementById("tags-panel-add");
+tagsPanelAddButton.addEventListener("mousedown", (e) => e.preventDefault());
+tagsPanelAddButton.addEventListener("click", addTagFromInput);
+// Runs alongside the combobox's own keydown handler (above), not instead
+// of it - a highlighted suggestion is accepted (and immediately added, via
+// onSelect) by the combobox first, which rewrites the input to that
+// suggestion's exact text; this handler then fires too and adds whatever
+// the input now holds. With no suggestion highlighted (free text that
+// matched nothing), the combobox does nothing and this is what actually
+// adds it.
 tagsPanelInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
     e.preventDefault();
@@ -631,7 +700,10 @@ document.getElementById("tags-panel-cancel").addEventListener("click", () => {
   tagsPanel.style.display = "none";
 });
 
-document.getElementById("tags-panel-confirm").addEventListener("click", async () => {
+const tagsPanelConfirmButton = document.getElementById("tags-panel-confirm");
+// Same blur-before-click guard as tags-panel-add, above.
+tagsPanelConfirmButton.addEventListener("mousedown", (e) => e.preventDefault());
+tagsPanelConfirmButton.addEventListener("click", async () => {
   if (!activeTab) return;
   // A tag still sitting in the text box (typed but not confirmed with
   // Enter/Add) shouldn't silently vanish on Save.

@@ -198,6 +198,61 @@ or they'll shadow the theme's own. Customizing the vendored theme's own
 templates/CSS/JS afterward needs a regular code editor - this app only edits
 content, not template files (see "What's actually built" above).
 
+## Making a theme read the Menu page's data
+
+The Menu page in the app edits `[[extra.menu]]` array-of-tables entries in
+`config.toml` - this is this app's own convention, not a Zola or theme
+standard, so a theme has to actually be written (or adjusted) to loop over
+`config.extra.menu` for anything edited there to show up in the site's nav at
+all. Each entry has:
+
+- `name` - the link's visible label.
+- `url` - either an absolute `http(s)://` address, or a Zola content-relative
+  reference like `@/about/_index.md` (resolve it with Zola's own `get_url()`,
+  not as a literal string - that's what makes it survive the site's
+  `base_url`/permalink settings changing later).
+- `parent` (optional) - present only on an entry nested under a top-level
+  one; its value is that top-level entry's own `name`. Absent entirely on a
+  top-level entry. One level of nesting only.
+
+A top-level-only theme just needs a loop that skips any entry with a
+`parent`:
+
+```jinja2
+<ul>
+  {%- for item in config.extra.menu %}{% if not item.parent %}
+  {%- if item.url is matching(pat="^http[s]?://") %}{% set href = item.url %}{% else %}{% set href = get_url(path=item.url) %}{% endif %}
+  <li><a href="{{ href }}">{{ item.name }}</a></li>
+  {%- endif %}{% endfor %}
+</ul>
+```
+
+To also render nested entries as a dropdown/submenu under their parent, add
+an inner loop that matches each top-level entry's own `name` against other
+entries' `parent`:
+
+```jinja2
+<ul>
+  {%- for item in config.extra.menu %}{% if not item.parent %}
+  {%- if item.url is matching(pat="^http[s]?://") %}{% set href = item.url %}{% else %}{% set href = get_url(path=item.url) %}{% endif %}
+  <li><a href="{{ href }}">{{ item.name }}</a><ul class="submenu">
+    {%- for kid in config.extra.menu %}{% if kid.parent and kid.parent == item.name -%}
+    {%- if kid.url is matching(pat="^http[s]?://") %}{% set khref = kid.url %}{% else %}{% set khref = get_url(path=kid.url) %}{% endif -%}
+    <li><a href="{{ khref }}">{{ kid.name }}</a></li>
+    {%- endif %}{% endfor -%}
+  </ul></li>
+  {%- endif %}{% endfor %}
+</ul>
+```
+
+Pair that with CSS that hides `.submenu` by default and shows it on hover/
+focus of its parent `<li>` (and keeps it always visible, non-absolutely
+positioned, under a narrow/mobile layout, since hover doesn't exist on
+touch). A theme that doesn't do any of this still works - nested entries
+just won't render at all, since they're never reached by a loop that only
+checks `not item.parent` - rather than appearing flattened into the
+top-level nav or erroring.
+
 # Build
 
 ```

@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.6.0 - 2026-12-06
+
+### Added
+
+- Keyboard shortcuts in the Editor for Bold (Ctrl/Cmd+B), Italic (Ctrl/Cmd+I),
+  Link (Ctrl/Cmd+K), Heading/Subheading (Ctrl/Cmd+Alt+2/3), and Quote
+  (Ctrl/Cmd+Shift+.) - each toolbar button's hover tooltip now shows its
+  shortcut too. Inline code and the two list buttons intentionally have no
+  shortcut - no clear standard convention for those across other editors.
+
+## 0.5.2 - 2026-12-06
+
+### Fixed
+
+- A page or section created via the Menu page's "Add link..." (New
+  page.../New section...) never showed up on the Pages page afterward -
+  that creation path had no way to tell Pages its cached list was stale.
+  Pages now reloads its list every time you navigate to it, the same way
+  Drafts and Settings already do, rather than only on the very first visit
+  each session.
+
+## 0.5.1 - 2026-12-06
+
+### Fixed
+
+- The Editor's Insert dropdown (Image, Image from a web link, Date/time,
+  Tags) is now 4 plain top-level toolbar buttons instead of hidden behind
+  a menu - there was room for them already.
+- Adding a tag to a post: arrow-down-then-Enter to pick a suggested tag
+  (from every tag already used anywhere on the site) now actually works -
+  the native browser autocomplete this used before doesn't reliably
+  support keyboard selection, and isn't something JS can detect or fix at
+  all, since a native dropdown's own highlighted option isn't exposed to
+  script. Replaced with the same searchable dropdown the Open-file box and
+  Menu page's page picker already use.
+
+## 0.5.0 - 2026-12-03
+
+### Added
+
+- Menu page: a link can be nested under a top-level one (its "Parent"
+  dropdown), one level deep - for a theme whose template renders it as a
+  dropdown/submenu. Renaming a top-level entry updates its children's
+  parent automatically; removing one that has children asks whether to
+  remove them too or keep them, promoted back to top-level. See the
+  README's "Making a theme read the Menu page's data" for what a theme's
+  own template needs to do with this.
+
 ## 0.4.3 - 2026-11-28
 
 ### Fixed

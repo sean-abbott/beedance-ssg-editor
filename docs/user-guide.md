@@ -97,7 +97,11 @@ expect.
   required (so renaming or deleting it won't quietly break the site).
 - **Menu** edits the site's main navigation - add, remove, and reorder the
   links that show up in the site's own nav bar (if the site's theme
-  supports that; not all do).
+  supports that; not all do). A link can also be nested under a top-level
+  one (its "Parent" dropdown) to show as a dropdown/submenu, one level deep
+  - again, only if the theme's own template renders that; see
+  `README.md`'s "Making a theme read the Menu page's data" if you're the
+  one maintaining the theme.
 
 ## Working with drafts
 

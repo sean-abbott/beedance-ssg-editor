@@ -40,7 +40,6 @@ let currentTagFilter = null;
 // independent of whatever tag filter (if any) is also active.
 let currentPathsFilter = null;
 let currentPathsFilterImage = null;
-let pagesLoaded = false;
 
 const renderFilterContextBanner = () => {
   const active = currentPathsFilter && currentPathsFilter.length > 0;
@@ -244,28 +243,28 @@ document.getElementById("pages-page-new-page").addEventListener("click", () => {
 
 document.addEventListener("beedance:page-changed", (e) => {
   if (e.detail.page !== "pages") return;
-  // Unlike the tag filter, the exact-paths filter has no entry list to
-  // validate against - a raw assignment is always safe, even on the very
-  // first load, so this doesn't need the tag filter's deferred-validation
-  // dance below.
+  // The exact-paths filter has no entry list to validate against - a raw
+  // assignment is always safe.
   currentPathsFilter = e.detail.paths;
   currentPathsFilterImage = e.detail.image;
   renderFilterContextBanner();
-  if (!pagesLoaded) {
-    // applyTagFilter validates against tagFilterEntries, which don't exist
-    // yet before the first real load - a raw assignment here instead, so
-    // loadPagesList's own populateTagFilterOptions (which re-applies
-    // currentTagFilter once real entries exist) is what actually validates
-    // and syncs it. Calling applyTagFilter here too would silently reset
-    // an incoming tag to null before that ever happens, dropping the very
-    // first click-through from the Tags page.
-    currentTagFilter = e.detail.tag;
-    pagesLoaded = true;
-    loadPagesList();
-  } else {
-    applyTagFilter(e.detail.tag);
-    renderPagesList();
-  }
+  // Always re-fetches, not just on the very first visit - a page/section
+  // created elsewhere (the Editor's File menu, or the Menu page's own
+  // "New page.../New section..." flow in site-menu.js) has no reliable way
+  // to notify this page directly, since it may well have been created
+  // while this page wasn't even visible yet (see the now-removed
+  // beedance:tab-changed listener below, which only ever caught the case
+  // where Pages already happened to be the visible page at creation time).
+  // Simplest fix: just always load fresh on arrival here, the same way
+  // Drafts/Settings already do - list_editable_files_detailed is cheap
+  // enough that re-running it on every visit isn't a real cost.
+  //
+  // A raw assignment to currentTagFilter here is always safe, even before
+  // tagFilterEntries exists yet - loadPagesList's own populateTagFilterOptions
+  // (which re-applies currentTagFilter once the real entries exist) is what
+  // actually validates and syncs it, on every load, not just the first.
+  currentTagFilter = e.detail.tag;
+  loadPagesList();
 });
 
 // A site switch (the sidebar's site selector) never fires page-changed, so
@@ -273,17 +272,5 @@ document.addEventListener("beedance:page-changed", (e) => {
 // had already been visited once this session - same missing-trigger bug
 // fixed the same way in settings.js and git-workflow.js.
 document.addEventListener("beedance:site-changed", () => {
-  pagesLoaded = true;
   loadPagesList();
-});
-// A create through the File menu (or this page's own New post/New page
-// shortcuts, which delegate to those same buttons) should show up here
-// without needing to leave and re-enter the page - refreshFileList already
-// runs after every create; piggyback on the same "file list changed" event
-// it fires (see editor-core.js's notifyTabChanged... actually simplest:
-// just reload whenever this page is visible and a file list refresh
-// happens elsewhere, via the existing beedance:tab-changed event content
-// creation already triggers alongside its own refreshFileList call).
-document.addEventListener("beedance:tab-changed", () => {
-  if (pagesLoaded && document.getElementById("pages-page").style.display !== "none") loadPagesList();
 });
