@@ -388,10 +388,12 @@
       <div id="tags-panel-chips" style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; min-height: 24px;"></div>
 
       <div style="display: flex; gap: 6px; margin-bottom: 8px;">
-        <input type="text" id="tags-panel-input" list="tags-panel-datalist" placeholder="Add a tag" style="flex: 1;" />
+        <span style="position: relative; display: inline-block; flex: 1;">
+          <input type="text" id="tags-panel-input" autocomplete="off" placeholder="Add a tag" style="width: 100%;" />
+          <div id="tags-panel-results" class="search-combobox-results"></div>
+        </span>
         <button type="button" id="tags-panel-add" class="secondary">Add</button>
       </div>
-      <datalist id="tags-panel-datalist"></datalist>
 
       <div id="tags-panel-status" class="status-line" style="margin-bottom: 8px;"></div>
       </div>
@@ -580,15 +582,10 @@
         </div>
       </div>
 
-      <div class="menu" id="insert-menu">
-        <button class="secondary" title="Insert into the page"><svg class="icon"><use href="#icon-image"/></svg>Insert<svg class="icon" style="width:12px;height:12px;"><use href="#icon-chevron-down"/></svg></button>
-        <div class="menu-dropdown">
-          <button id="fmt-image" title="Insert image"><svg class="icon"><use href="#icon-image"/></svg>Image&hellip;</button>
-          <button id="fmt-image-url" title="Insert image from a web link"><svg class="icon"><use href="#icon-image-link"/></svg>Image from a web link&hellip;</button>
-          <button id="fmt-date" title="Set this page's date/time"><svg class="icon"><use href="#icon-calendar"/></svg>Date/time&hellip;</button>
-          <button id="fmt-tags" title="Add/remove tags"><svg class="icon"><use href="#icon-tag"/></svg>Tags&hellip;</button>
-        </div>
-      </div>
+      <button type="button" id="fmt-image" class="secondary" title="Insert image"><svg class="icon"><use href="#icon-image"/></svg>Image&hellip;</button>
+      <button type="button" id="fmt-image-url" class="secondary" title="Insert image from a web link"><svg class="icon"><use href="#icon-image-link"/></svg>Image from a web link&hellip;</button>
+      <button type="button" id="fmt-date" class="secondary" title="Set this page's date/time"><svg class="icon"><use href="#icon-calendar"/></svg>Date/time&hellip;</button>
+      <button type="button" id="fmt-tags" class="secondary" title="Add/remove tags"><svg class="icon"><use href="#icon-tag"/></svg>Tags&hellip;</button>
 
       <button type="button" id="revert-to-live" class="secondary" title="Discard every change on this branch - uncommitted AND committed - back to the live site"><svg class="icon"><use href="#icon-undo"/></svg>Revert to Live (main)&hellip;</button>
 
